@@ -442,6 +442,7 @@ const defaultSettings: Settings = {
   embeddingModel: "text-embedding-3-small", // 默认 embedding 模型
   llmModel: "gpt-4o-mini", // 默认 LLM 模型
   embedBackend: "remote", // 默认远程 API；用户可在设置中切换为 local (on-device)
+  embedContentMode: "summary", // 默认只用标题+摘要+标签；可切 fulltext 纳入正文
   readerBackend: "wasm", // 默认本地 WASM 转换（完全离线）；可选 jina
   // Per-service overrides: undefined = fall back to shared openaiApiKey/baseURL
   embedApiKey: undefined,

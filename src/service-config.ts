@@ -6,6 +6,7 @@
  */
 
 import type { Settings } from "./types";
+import { normalizeEmbedContentMode } from "./types";
 
 /**
  * 规范化 Base URL：去除首尾空白与末尾斜杠，并确保以 `/v1` 结尾。
@@ -86,6 +87,9 @@ export function isEmbedConfigChanged(
   return (
     a.backend !== b.backend ||
     a.baseURL !== b.baseURL ||
-    (a.model || "") !== (b.model || "")
+    (a.model || "") !== (b.model || "") ||
+    // 向量内容范围改变 → 存量向量描述的是不同文本，必须全量重建
+    normalizeEmbedContentMode(next.embedContentMode ?? prev.embedContentMode) !==
+      normalizeEmbedContentMode(prev.embedContentMode)
   );
 }

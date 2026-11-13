@@ -49,6 +49,7 @@ import {
   searchKeyword,
   searchVector,
   removeFromSearchEngine,
+  removeManyFromSearchEngine,
   flushSaveSearchEngine,
   registerSaveFn,
   registerSearchEngineReadyFn,
@@ -64,6 +65,7 @@ import {
   embeddingSpaceId,
   getEmbeddingDim,
   isVectorInSpace,
+  normalizeLegacySpaceFingerprint,
 } from "../src/embedding-space";
 import { jevRerank, JEV_RERANK_BATCH, type JevConfig } from "../src/jev";
 import type { RawData } from "@orama/orama";
@@ -80,6 +82,7 @@ import {
   indexFolders,
   resetIndexerState,
   syncGithubStars,
+  reconcileGithubStars,
   syncTwitterBookmarks,
   stripMarkdownToPlainText,
   fetchPageContent,
@@ -835,16 +838,21 @@ export default defineBackground(() => {
 
       const { db } = await import("../src/db");
       const space = embeddingSpaceId(settings);
-      const prev = settings.embedSpaceFingerprint;
+      // 旧版指纹不含向量内容范围后缀，先归一化再比较：
+      // 否则所有存量用户升级后都会被判为"空间已变"而白跑一次全量重建
+      const rawPrev = settings.embedSpaceFingerprint;
+      const prev = normalizeLegacySpaceFingerprint(rawPrev);
       const records = await db.bookmarks.toArray();
 
       const spaceChanged = prev !== undefined && prev !== space;
       const staleCount = records.filter(
         (r) => r.embedding?.length && !isVectorInSpace(r.embedding, settings),
       ).length;
-      // 升级迁移：旧版本本地后端把 384 维零填充到 1024；本地维度是硬事实，可安全判定
+      // 升级迁移：旧版本本地后端把 384 维零填充到 1024；本地维度是硬事实，可安全判定。
+      // 判据用 rawPrev（归一化前）：归一化会把旧值补齐成非 undefined，若用 prev
+      // 判断则这条迁移路径永远不成立。
       const legacyPadding =
-        prev === undefined && cfg.backend === "local" && staleCount > 0;
+        rawPrev === undefined && cfg.backend === "local" && staleCount > 0;
       const rebuildBookmarks =
         records.length > 0 && (spaceChanged || legacyPadding);
 
@@ -859,7 +867,8 @@ export default defineBackground(() => {
         ).length;
         rebuildCode =
           spaceChanged ||
-          (prev === undefined && cfg.backend === "local" && staleCodeCount > 0);
+          // 同书签：用归一化前的 rawPrev 判断"首次采用"，否则这条迁移路径失效
+          (rawPrev === undefined && cfg.backend === "local" && staleCodeCount > 0);
       }
 
       if (!rebuildBookmarks && !rebuildCode) {
@@ -976,8 +985,10 @@ export default defineBackground(() => {
         ORAMA_INDEX_SPACE_KEY,
       );
       if (storedIndex) {
+        // 旧索引的 space 不含向量内容范围后缀，归一化后再比，
+        // 否则升级后每次启动都会丢弃可用索引并重建
         if (
-          storedIndex.space === space &&
+          normalizeLegacySpaceFingerprint(storedIndex.space) === space &&
           storedIndex.tokenizer === SEARCH_TOKENIZER_VERSION
         ) {
           try {
@@ -1060,7 +1071,8 @@ export default defineBackground(() => {
         ORAMA_CODE_INDEX_SPACE_KEY,
       );
       if (storedCodeIndex) {
-        if (storedCodeIndex.space === space) {
+        // 同书签索引：旧指纹需归一化后再比
+        if (normalizeLegacySpaceFingerprint(storedCodeIndex.space) === space) {
           try {
             loadCodeSearchEngine(storedCodeIndex.raw, dim);
             console.log(
@@ -2225,6 +2237,52 @@ export default defineBackground(() => {
             await removeFromSearchEngine(message.id).catch(() => {});
             await flushSaveSearchEngine();
             return { success: true };
+          case "DELETE_BOOKMARKS_BULK": {
+            // 批量删除：失败记录 / 死链的集中清理。
+            // 只有浏览器书签的 id 能交给 browser.bookmarks.remove；
+            // gh-/tw-/hi- 等外部来源的 id 不是书签 id，调用必然抛异常，
+            // 因此按前缀分流，避免对每条都做一次注定失败的调用。
+            const { db } = await import("../src/db");
+            const ids: string[] = Array.isArray(message.ids)
+              ? message.ids.filter((id: unknown): id is string => typeof id === "string")
+              : [];
+            if (ids.length === 0) {
+              return { success: true, removed: 0 };
+            }
+
+            const records = await db.bookmarks.bulkGet(ids);
+            const isBrowserBookmark = (id: string) =>
+              !/^(gh|tw|hi)-/.test(id);
+
+            let browserRemoved = 0;
+            for (const id of ids) {
+              if (!isBrowserBookmark(id)) continue;
+              try {
+                await browser.bookmarks.remove(id);
+                browserRemoved++;
+              } catch {
+                // 书签已不存在于浏览器：DB 记录仍应清理
+              }
+            }
+
+            await db.transaction("rw", db.bookmarks, db.indexQueue, async () => {
+              await db.bookmarks.bulkDelete(ids);
+              await db.indexQueue.bulkDelete(ids).catch(() => {});
+            });
+            await removeManyFromSearchEngine(ids).catch(() => {});
+            await flushSaveSearchEngine();
+
+            console.log(
+              `[FlowSearch] Bulk deleted ${ids.length} records ` +
+                `(${browserRemoved} also removed from browser bookmarks)`,
+            );
+            return {
+              success: true,
+              removed: ids.length,
+              browserRemoved,
+              missing: records.filter((r) => !r).length,
+            };
+          }
           case "GET_BOOKMARK_FOLDERS":
             const folders = await getBookmarkFolders();
             return { success: true, folders };
@@ -2235,6 +2293,19 @@ export default defineBackground(() => {
           case "SYNC_GITHUB_STARS":
             const ghResult = await syncGithubStars();
             return { success: true, ...ghResult };
+          case "RECONCILE_GITHUB_STARS": {
+            try {
+              const result = await reconcileGithubStars({
+                dryRun: message.dryRun === true,
+              });
+              return { success: true, ...result };
+            } catch (e) {
+              return {
+                success: false,
+                error: e instanceof Error ? e.message : String(e),
+              };
+            }
+          }
           case "SYNC_TWITTER_BOOKMARKS":
             const twResult = await syncTwitterBookmarks();
             return { success: true, ...twResult };

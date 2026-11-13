@@ -35,3 +35,6 @@ public/tern_engine_bg.wasm
 public/html_to_markdown_wasm_bg.wasm
 .pi
 .pi-subagents
+
+# Perch 本地工具状态（含本机绝对路径，不入库）
+.perch/

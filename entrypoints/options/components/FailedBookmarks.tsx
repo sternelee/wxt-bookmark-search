@@ -152,6 +152,58 @@ export default function FailedBookmarks() {
     }
   };
 
+  /** 批量清理：按失败阶段过滤后一次删除，避免逐条点 */
+  const [bulkStage, setBulkStage] = createSignal<"" | NonNullable<FailedItem["failureStage"]>>("");
+  const [bulkConfirmOpen, setBulkConfirmOpen] = createSignal(false);
+  const [isBulkDeleting, setIsBulkDeleting] = createSignal(false);
+
+  const bulkTargets = () => {
+    const stage = bulkStage();
+    return stage ? failedItems().filter((i) => i.failureStage === stage) : failedItems();
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = bulkTargets().map((i) => i.id);
+    setBulkConfirmOpen(false);
+    if (ids.length === 0) return;
+    setIsBulkDeleting(true);
+    setStatus(null);
+    try {
+      const res = await browser.runtime.sendMessage({
+        type: "DELETE_BOOKMARKS_BULK",
+        ids,
+      });
+      if (res.success) {
+        const removedSet = new Set(ids);
+        const remaining = failedItems().filter((i) => !removedSet.has(i.id));
+        setFailedItems(remaining);
+        if (remaining.length === 0) setIsVisible(false);
+        setStatus({
+          message: t("options.failedBookmarks.bulkDeleted", { count: res.removed }),
+          type: "success",
+        });
+      } else {
+        setStatus({
+          message:
+            t("options.failedBookmarks.deleteFailed") +
+            ": " +
+            (res.error || t("common.unknownError")),
+          type: "error",
+        });
+      }
+    } catch (error) {
+      setStatus({
+        message:
+          t("options.failedBookmarks.deleteFailed") +
+          ": " +
+          (error instanceof Error ? error.message : String(error)),
+        type: "error",
+      });
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   return (
     <>
     <Show when={isVisible()}>
@@ -163,6 +215,46 @@ export default function FailedBookmarks() {
           <p class="text-xs text-muted-foreground mb-3">
             {t("options.failedBookmarks.description")}
           </p>
+
+          <div class="flex items-center gap-2 flex-wrap mb-3">
+            <select
+              class="rounded-md border border-input bg-background px-2 py-1.5 text-xs"
+              value={bulkStage()}
+              onChange={(e) =>
+                setBulkStage(
+                  e.currentTarget.value as
+                    | ""
+                    | NonNullable<FailedItem["failureStage"]>,
+                )
+              }
+            >
+              <option value="">{t("options.failedBookmarks.bulkAll")}</option>
+              <option value="extract">
+                {t("options.failedBookmarks.stageExtract")}
+              </option>
+              <option value="enrich">
+                {t("options.failedBookmarks.stageEnrich")}
+              </option>
+              <option value="embed">
+                {t("options.failedBookmarks.stageEmbed")}
+              </option>
+              <option value="write">
+                {t("options.failedBookmarks.stageWrite")}
+              </option>
+            </select>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={bulkTargets().length === 0 || isBulkDeleting()}
+              onClick={() => setBulkConfirmOpen(true)}
+            >
+              {isBulkDeleting()
+                ? t("options.failedBookmarks.bulkDeleting")
+                : t("options.failedBookmarks.bulkDelete", {
+                    count: bulkTargets().length,
+                  })}
+            </Button>
+          </div>
 
           <div class="max-h-96 overflow-y-auto border border-border rounded-lg">
             <For each={failedItems()}>
@@ -236,6 +328,29 @@ export default function FailedBookmarks() {
               {t("common.cancel")}
             </Button>
             <Button variant="destructive" onClick={handleDeleteConfirm}>
+              {t("common.delete")}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Show>
+    {/* 批量删除确认对话框 */}
+    <Show when={bulkConfirmOpen()}>
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+        <div class="bg-background border rounded-lg shadow-lg p-6 max-w-md w-full mx-4">
+          <h3 class="text-lg font-semibold text-destructive mb-2">
+            {t("options.failedBookmarks.bulkConfirmTitle", {
+              count: bulkTargets().length,
+            })}
+          </h3>
+          <p class="text-sm text-muted-foreground mb-4">
+            {t("options.failedBookmarks.bulkConfirmHint")}
+          </p>
+          <div class="flex gap-2 justify-end">
+            <Button variant="outline" onClick={() => setBulkConfirmOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button variant="destructive" onClick={handleBulkDelete}>
               {t("common.delete")}
             </Button>
           </div>

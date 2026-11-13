@@ -286,6 +286,16 @@ export async function removeFromSearchEngine(id: string): Promise<void> {
   }
 }
 
+/** 批量删除书签（一次 Orama 调用，避免逐条删除的开销） */
+export async function removeManyFromSearchEngine(ids: string[]): Promise<void> {
+  if (!engine || ids.length === 0) return;
+  try {
+    await removeMultiple(engine, ids);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** 频率排序后处理的最大权重 */
 const FREQ_BOOST_MAX = 0.15;
 

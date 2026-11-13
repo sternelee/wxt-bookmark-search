@@ -15,6 +15,8 @@ import { testLlmModel } from "../../../src/llm";
 import { isEmbedConfigChanged } from "../../../src/service-config";
 import type { ReaderBackend } from "../../../src/types";
 import { normalizeReaderBackend } from "../../../src/types";
+import type { EmbedContentMode } from "../../../src/types";
+import { normalizeEmbedContentMode } from "../../../src/types";
 import type { I18nKey } from "../../../src/i18n";
 import { useI18n } from "../../../src/i18n";
 
@@ -36,6 +38,8 @@ export default function APISettings() {
   const [enableLLMEnrichment, setEnableLLMEnrichment] = createSignal(true);
   const [aiProvider, setAIProvider] = createSignal<"remote" | "disabled">("remote");
   const [embedBackend, setEmbedBackend] = createSignal<"local" | "remote">("remote");
+  const [embedContentMode, setEmbedContentMode] =
+    createSignal<EmbedContentMode>("summary");
   const [readerBackend, setReaderBackend] = createSignal<ReaderBackend>("wasm");
   const [localEngineInfo, setLocalEngineInfo] = createSignal("");
   const [embeddingTested, setEmbeddingTested] = createSignal(false);
@@ -66,6 +70,7 @@ export default function APISettings() {
       provider === "disabled" ? "disabled" : "remote",
     );
     setEmbedBackend(settings.embedBackend === "local" ? "local" : "remote");
+    setEmbedContentMode(normalizeEmbedContentMode(settings.embedContentMode));
     setReaderBackend(normalizeReaderBackend(settings.readerBackend));
     // Per-service override 初始化
     setEmbedApiKey(settings.embedApiKey || "");
@@ -95,6 +100,7 @@ export default function APISettings() {
         embedBaseURL: nextEmbedBaseURL || undefined,
         embeddingModel: nextEmbeddingModel || undefined,
         embedBackend: embedBackend(),
+        embedContentMode: embedContentMode(),
       });
 
       await saveSettings({
@@ -102,6 +108,7 @@ export default function APISettings() {
         baseURL: baseURL() || undefined,
         embeddingModel: embeddingModel() || undefined,
         embedBackend: embedBackend(),
+        embedContentMode: embedContentMode(),
         readerBackend: readerBackend(),
         llmModel: llmModel() || undefined,
         enableLLMEnrichment: enableLLMEnrichment(),
@@ -304,7 +311,38 @@ export default function APISettings() {
               <Show when={localEngineInfo()}>
                 <div class="break-all">{localEngineInfo()}</div>
               </Show>
+              <div class="mt-2 pt-2 border-t border-border text-amber-600">
+                {t("options.api.localLangWarn")}
+              </div>
             </div>
+          </Show>
+        </div>
+
+        <div class="mb-4">
+          <label class="text-sm font-medium block mb-1">
+            {t("options.api.embedContentMode")}
+          </label>
+          <select
+            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            value={embedContentMode()}
+            onChange={(e) =>
+              setEmbedContentMode(normalizeEmbedContentMode(e.currentTarget.value))
+            }
+          >
+            <option value="summary">
+              {t("options.api.embedContentModeSummary")}
+            </option>
+            <option value="fulltext">
+              {t("options.api.embedContentModeFulltext")}
+            </option>
+          </select>
+          <p class="text-xs text-muted-foreground mt-1">
+            {t("options.api.embedContentModeHint")}
+          </p>
+          <Show when={embedContentMode() === "fulltext" && embedBackend() === "local"}>
+            <p class="text-xs text-amber-600 mt-1">
+              {t("options.api.embedContentModeLocalWarn")}
+            </p>
           </Show>
         </div>
 

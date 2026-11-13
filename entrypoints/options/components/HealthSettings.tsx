@@ -37,6 +37,85 @@ export default function HealthSettings() {
     { id: string; url: string; title: string; linkStatus: number }[]
   >([]);
   const [showDeadList, setShowDeadList] = createSignal(false);
+  const [deletingId, setDeletingId] = createSignal("");
+  const [bulkConfirmOpen, setBulkConfirmOpen] = createSignal(false);
+
+  /** 从死链列表移除已删除项，并同步统计 */
+  const removeDeadLinks = (ids: string[]) => {
+    const set = new Set(ids);
+    const remaining = deadLinks().filter((l) => !set.has(l.id));
+    setDeadLinks(remaining);
+    setStats((prev) =>
+      prev ? { ...prev, dead: Math.max(0, prev.dead - ids.length) } : prev,
+    );
+    if (remaining.length === 0) setShowDeadList(false);
+  };
+
+  /** 删除单条死链记录（含向量） */
+  const handleDeleteDead = async (id: string) => {
+    setDeletingId(id);
+    try {
+      // 走批量通道而非 DELETE_BOOKMARK：后者无条件调用
+      // browser.bookmarks.remove，对 gh-/tw-/hi- 等外部来源必然抛异常
+      // （虽被 catch 吞掉，但语义脆弱）。批量通道按前缀分流。
+      const res = await browser.runtime.sendMessage({
+        type: "DELETE_BOOKMARKS_BULK",
+        ids: [id],
+      });
+      if (res.success) {
+        removeDeadLinks([id]);
+        setStatus({ message: t("options.health.deadDeleted"), type: "success" });
+      } else {
+        setStatus({
+          message:
+            t("options.health.deadDeleteFailed") +
+            ": " +
+            (res.error || t("common.unknownError")),
+          type: "error",
+        });
+      }
+    } catch (e) {
+      setStatus({
+        message: t("options.health.deadDeleteFailed") + ": " + formatErrorMessage(e),
+        type: "error",
+      });
+    } finally {
+      setDeletingId("");
+    }
+  };
+
+  /** 批量清理全部死链 */
+  const handleDeleteAllDead = async () => {
+    const ids = deadLinks().map((l) => l.id);
+    setBulkConfirmOpen(false);
+    if (ids.length === 0) return;
+    try {
+      const res = await browser.runtime.sendMessage({
+        type: "DELETE_BOOKMARKS_BULK",
+        ids,
+      });
+      if (res.success) {
+        removeDeadLinks(ids);
+        setStatus({
+          message: t("options.health.deadBulkDeleted", { count: res.removed }),
+          type: "success",
+        });
+      } else {
+        setStatus({
+          message:
+            t("options.health.deadDeleteFailed") +
+            ": " +
+            (res.error || t("common.unknownError")),
+          type: "error",
+        });
+      }
+    } catch (e) {
+      setStatus({
+        message: t("options.health.deadDeleteFailed") + ": " + formatErrorMessage(e),
+        type: "error",
+      });
+    }
+  };
 
   onMount(async () => {
     const settings = await getSettings();
@@ -227,19 +306,41 @@ export default function HealthSettings() {
               {deadLinks().length})
             </button>
             <Show when={showDeadList()}>
+              <div class="mt-2 flex items-center justify-end">
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setBulkConfirmOpen(true)}
+                >
+                  {t("options.health.deadBulkDelete", {
+                    count: deadLinks().length,
+                  })}
+                </Button>
+              </div>
               <div class="mt-2 max-h-60 overflow-y-auto space-y-2">
                 {deadLinks().map((link) => (
-                  <div class="text-xs p-2 border rounded">
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      class="text-blue-600 hover:underline break-all"
+                  <div class="text-xs p-2 border rounded flex items-center gap-2">
+                    <div class="flex-1 overflow-hidden">
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        class="text-blue-600 hover:underline break-all"
+                      >
+                        {link.title || link.url}
+                      </a>
+                      <span class="text-muted-foreground ml-2">
+                        HTTP {link.linkStatus}
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={deletingId() === link.id}
+                      onClick={() => handleDeleteDead(link.id)}
+                      class="whitespace-nowrap"
                     >
-                      {link.title || link.url}
-                    </a>
-                    <span class="text-muted-foreground ml-2">
-                      HTTP {link.linkStatus}
-                    </span>
+                      {deletingId() === link.id ? "…" : t("common.delete")}
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -248,6 +349,29 @@ export default function HealthSettings() {
         </Show>
 
         <StatusAlert status={status()} />
+
+        <Show when={bulkConfirmOpen()}>
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <div class="bg-background border rounded-lg shadow-lg p-6 max-w-md w-full mx-4">
+              <h3 class="text-lg font-semibold text-destructive mb-2">
+                {t("options.health.deadBulkConfirmTitle", {
+                  count: deadLinks().length,
+                })}
+              </h3>
+              <p class="text-sm text-muted-foreground mb-4">
+                {t("options.health.deadBulkConfirmHint")}
+              </p>
+              <div class="flex gap-2 justify-end">
+                <Button variant="outline" onClick={() => setBulkConfirmOpen(false)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button variant="destructive" onClick={handleDeleteAllDead}>
+                  {t("common.delete")}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Show>
       </CardContent>
     </Card>
   );

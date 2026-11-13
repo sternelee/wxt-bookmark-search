@@ -89,6 +89,15 @@ export default {
       embedBackendHint:
         "ローカルは @ternlight/mini WASM (384次元ベクトル、端末内で完結、ネットワーク不要)。リモートは HTTP Embedding API を使用。",
       localModel: "ローカルモデル",
+      localLangWarn:
+        "⚠️ このモデルは英語のみをエンコードします。中国語のみの任意の 2 文字列のコサイン類似度は実測で常に 1.0（中国語トークンが完全に破棄される）で、入力は 128 トークンで打ち切られます。中国語ブックマークのベクトル検索はランダムな順序に退化し、キーワード検索のみ有効です。非英語コンテンツにはリモートの多言語モデル（BGE-M3 など）を使用してください。",
+      embedContentMode: "ベクトル化する内容",
+      embedContentModeSummary: "タイトル + 要約 + タグ（デフォルト）",
+      embedContentModeFulltext: "タイトル + 要約 + タグ + ページ本文",
+      embedContentModeHint:
+        "どのテキストをベクトルにするかを決めます。本文を含めると「概念で長文を検索」の再現率が上がりますが、リモート API のトークン消費が増えます。切り替えるとインデックス全体を再構築します。",
+      embedContentModeLocalWarn:
+        "⚠️ ローカルモデルは英語のみをエンコードし 128 トークンで打ち切るため、非英語コンテンツでは本文を含めてもほとんど効果がありません。リモートの多言語モデルと組み合わせてください。",
       localTestSuccess: "✓ ローカル Embedding エンジンは正常に動作しています",
       localEngineInfo: "エンジン: {{info}}",
       apiKeyHint: "OpenAI、SiliconFlow、Azure OpenAI など互換 API に対応",
@@ -189,6 +198,19 @@ export default {
       autoSyncHint: "設定間隔で GitHub Stars を自動同期（Token が必要）",
       intervalLabel: "同期間隔（時間）",
       intervalHint: "1-720、初期値 24",
+      reconcileTitle: "🧹 スター解除済みリポジトリの整理",
+      reconcileHint:
+        "同期は追加のみ行うため、スターを外したリポジトリはインデックスに残り続けます。ここでは star リストを一度完全に取得し、GitHub が返さなくなったローカルレコードを削除します。API の一時的な不調で誤削除しないよう、取得結果が空、または削除対象が 50% を超える場合は実行しません。",
+      reconcileScan: "スター解除済みをスキャン",
+      reconcileScanning: "star リストを完全取得中...",
+      reconcileFound: "{{count}} 件がスター解除済みです。確認後に整理します",
+      reconcileClean: "✓ 整理が必要なレコードはありません",
+      reconcileApply: "{{count}} 件を削除する",
+      reconcileDeleting: "整理中...",
+      reconcileDone: "✓ {{count}} 件とそのベクトルを削除しました",
+      reconcileCountChanged:
+        "プレビューは {{confirmed}} 件、実際の削除は {{actual}} 件でした（実行直前に star リストを再取得したため結果が変わりました）",
+      reconcileFailed: "照合に失敗しました",
     },
 
     twitter: {
@@ -399,6 +421,13 @@ export default {
       stageEnrich: "README 取得失敗",
       stageEmbed: "ベクトル化失敗",
       stageWrite: "書き込み失敗",
+      bulkAll: "すべての失敗レコード",
+      bulkDelete: "{{count}} 件を一括整理",
+      bulkDeleting: "整理中...",
+      bulkDeleted: "✓ {{count}} 件とそのベクトルを削除しました",
+      bulkConfirmTitle: "この {{count}} 件を削除しますか？",
+      bulkConfirmHint:
+        "ブラウザのブックマークはブラウザからも削除されます。外部ソース（GitHub / Twitter / 履歴）はローカルインデックスとベクトルのみ削除します。この操作は取り消せません。",
     },
 
     dataManagement: {
@@ -452,6 +481,13 @@ export default {
       lastCheck: "最終チェック",
       never: "未実施",
       noDeadLinks: "リンク切れは見つかりませんでした",
+      deadDeleted: "✓ レコードとベクトルを削除しました",
+      deadDeleteFailed: "削除に失敗しました",
+      deadBulkDelete: "{{count}} 件をすべて整理",
+      deadBulkDeleted: "✓ リンク切れ {{count}} 件とそのベクトルを削除しました",
+      deadBulkConfirmTitle: "この {{count}} 件のリンク切れレコードを削除しますか？",
+      deadBulkConfirmHint:
+        "ブラウザのブックマークはブラウザからも削除されます。外部ソースはローカルインデックスとベクトルのみ削除します。この操作は取り消せません。",
     },
 
     duplicates: {

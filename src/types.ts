@@ -106,6 +106,22 @@ export function normalizeReaderBackend(value: unknown): ReaderBackend {
   return value === "jina" || value === "wasm" ? value : "wasm";
 }
 
+/**
+ * 向量化内容范围（embedContentMode 的取值域）。
+ *
+ * - "summary" = 只用标题 + 摘要 + 标签 + 域名构造向量（默认，与原行为一致）
+ * - "fulltext" = 在 summary 基础上追加页面正文（截断到 `EMBED_FULLTEXT_MAX_CHARS`）
+ *
+ * 正文进向量能显著提升"用概念描述去搜长文"的召回，但向量条数不变、每条更长，
+ * 远程 API 的 token 消耗会上升。切换此值会改变向量内容，必须全量重建。
+ */
+export type EmbedContentMode = "summary" | "fulltext";
+
+/** 归一化向量内容范围：合法值原样返回，未知值回落 summary */
+export function normalizeEmbedContentMode(value: unknown): EmbedContentMode {
+  return value === "fulltext" ? "fulltext" : "summary";
+}
+
 /** 结果排序引擎 */
 export type SearchEngine = "orama" | "jev";
 
@@ -177,6 +193,12 @@ export interface Settings {
 
   /** Embedding 后端: "local" = on-device WASM (@ternlight/mini, 384 维, 无 API), "remote" = HTTP API */
   embedBackend?: "local" | "remote";
+
+  /**
+   * 向量化内容范围：summary（标题+摘要+标签，默认）或 fulltext（额外纳入页面正文）。
+   * 参与向量空间指纹 —— 切换后存量向量内容不再匹配，必须全量重建。
+   */
+  embedContentMode?: EmbedContentMode;
 
   /**
    * 存量向量所属的向量空间指纹（`embeddingSpaceId()` 生成：后端 + 模型 + 维度）。

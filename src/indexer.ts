@@ -4,6 +4,7 @@
  */
 
 import type { BookmarkRecord, Settings } from "./types";
+import { normalizeEmbedContentMode } from "./types";
 import {
   getSettings,
   upsertBookmarks,
@@ -22,9 +23,12 @@ import { isEmbedConfigured, resolveEmbedConfig } from "./service-config";
 import {
   upsertSearchEngineBatch,
   removeFromSearchEngine,
+  removeManyFromSearchEngine,
   flushSaveSearchEngine,
 } from "./search-engine";
 import { beginSync, endSync } from "./sync-control";
+import type { OrphanRecord, ReconcileResult } from "./reconcile";
+import { canSafelyReconcile, findOrphanRecords } from "./reconcile";
 
 /** 索引任务状态 */
 interface IndexJob {
@@ -448,7 +452,11 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { convertHtmlToMarkdown } from "./html-to-markdown";
-import { fetchAllStarredRepos, fetchRepoReadme } from "./github";
+import {
+  fetchAllStarredRepos,
+  fetchAllStarredReposComplete,
+  fetchRepoReadme,
+} from "./github";
 
 /** enrichment 任务 — 后台慢慢丰富化 GitHub README */
 interface EnrichmentJob {
@@ -654,8 +662,17 @@ async function processEnrichmentQueue(): Promise<void> {
         }
 
         // embedding 始终使用 semanticContent（与 LLM 开关无关）
-        // 不通过 buildEmbeddingText，避免 "Summary:" 标签重复嵌套已结构化的内容
-        const textToEmbed = semanticContent.slice(0, 8000);
+        // 不通过 buildEmbeddingText，避免 "Summary:" 标签重复嵌套已结构化的内容。
+        // README 是仓库唯一的语义载体（description 往往只有一行），因此两种模式
+        // 都给足预算：summary 模式保持原有的 8000 字符（不因新增选项而回退），
+        // fulltext 模式用统一上限。两者取大，避免任何情况下比改动前更差。
+        const readmeBudget = Math.max(
+          8000,
+          normalizeEmbedContentMode(settings.embedContentMode) === "fulltext"
+            ? EMBED_FULLTEXT_MAX_CHARS
+            : 0,
+        );
+        const textToEmbed = semanticContent.slice(0, readmeBudget);
         const { embedding } = await getEmbedding(
           textToEmbed,
           embedCfg.apiKey,
@@ -838,6 +855,128 @@ export async function syncGithubStars(): Promise<{
   return { total: totalCount, queued: totalQueued };
 }
 
+/**
+ * 反向对账：清理源端已取消、本地仍残留的 GitHub Star 记录。
+ *
+ * 与 syncGithubStars 的关键区别是**不做 early-exit**：增量同步一旦发现
+ * "当前页全部已索引"就停止翻页，那样永远拿不到完整 star 列表，也就无法
+ * 判断谁被取消了。对账必须完整遍历，因此这里显式不传 shouldStopPagination。
+ *
+ * 安全策略见 reconcile.ts：源端为空或孤儿比例超过阈值时拒绝删除，
+ * 避免上游 API 抖动把正常记录误判为孤儿。
+ */
+export async function reconcileGithubStars(options?: {
+  /** 仅预览不删除 */
+  dryRun?: boolean;
+}): Promise<ReconcileResult & { total: number }> {
+  const settings = await getSettings();
+  if (!settings.githubToken) {
+    throw new Error("GitHub Token not configured");
+  }
+
+  const signal = beginSync("github");
+  let sourceUrls: string[] = [];
+  let truncatedReason: string | undefined;
+  try {
+    // 完整拉取：不使用 early-exit 钩子，并检查完整性标志。
+    // 列表被截断时，截断点之后的仓库会被误判为孤儿，必须拒绝删除。
+    const fetched = await fetchAllStarredReposComplete(settings.githubToken, {
+      signal,
+    });
+    sourceUrls = fetched.repos.map((r) => r.html_url);
+    truncatedReason = fetched.truncatedReason;
+  } finally {
+    endSync("github", signal);
+  }
+
+  if (signal.aborted) {
+    return {
+      total: sourceUrls.length,
+      kept: 0,
+      removed: [],
+      skippedReason: "对账已被用户停止",
+    };
+  }
+
+  if (truncatedReason) {
+    const reason = `star 列表未完整拉取（${truncatedReason}），已跳过删除以免误删`;
+    console.warn(`[FlowSearch] GitHub reconcile skipped: ${reason}`);
+    return {
+      total: sourceUrls.length,
+      kept: 0,
+      removed: [],
+      skippedReason: reason,
+    };
+  }
+
+  const localRecords = await db.bookmarks
+    .filter((r) => r.id.startsWith("gh-"))
+    .toArray();
+  const locals: OrphanRecord[] = localRecords.map((r) => ({
+    id: r.id,
+    url: r.url,
+    title: r.title,
+  }));
+
+  const orphans = findOrphanRecords(locals, sourceUrls);
+  const safety = canSafelyReconcile(
+    locals.length,
+    sourceUrls.length,
+    orphans.length,
+  );
+
+  if (!safety.ok) {
+    console.warn(`[FlowSearch] GitHub reconcile skipped: ${safety.reason}`);
+    return {
+      total: sourceUrls.length,
+      kept: locals.length - orphans.length,
+      removed: [],
+      skippedReason: safety.reason,
+    };
+  }
+
+  if (options?.dryRun || orphans.length === 0) {
+    return {
+      total: sourceUrls.length,
+      kept: locals.length - orphans.length,
+      removed: orphans,
+    };
+  }
+
+  // 真正删除：DB + 搜索引擎 + 队列残留，三者必须同步，
+  // 否则下次 processQueue 会从过期任务把记录重建回来
+  const removedIds = orphans.map((o) => o.id);
+  await db.transaction("rw", db.bookmarks, db.indexQueue, async () => {
+    await db.bookmarks.bulkDelete(removedIds);
+    await db.indexQueue.bulkDelete(removedIds).catch(() => {});
+  });
+  await removeManyFromSearchEngine(removedIds).catch(() => {});
+  await flushSaveSearchEngine();
+
+  // 清理 enrichment 队列中指向已删记录的残留任务
+  const removedSet = new Set(removedIds);
+  const before = enrichmentQueue.length;
+  for (let i = enrichmentQueue.length - 1; i >= 0; i--) {
+    if (removedSet.has(enrichmentQueue[i].bookmarkId)) {
+      enrichmentQueue.splice(i, 1);
+    }
+  }
+  if (enrichmentQueue.length !== before) {
+    await persistEnrichmentQueue();
+  }
+
+  console.log(
+    `[FlowSearch] GitHub reconcile: removed ${orphans.length} orphaned stars ` +
+      `(${locals.length} local, ${sourceUrls.length} on GitHub)`,
+  );
+
+  return {
+    total: sourceUrls.length,
+    kept: locals.length - orphans.length,
+    removed: orphans,
+  };
+}
+
 /** 提取 URL 域名（去掉 www. 前缀） */
 function getUrlDomain(url: string): string {
   try {
@@ -905,12 +1044,20 @@ function getSafeJinaReaderUrl(url: string): string | null {
   return safe ? `https://r.jina.ai/${encodeURIComponent(safe)}` : null;
 }
 
+/**
+ * 全文向量纳入的正文上限（字符）。
+ * 远程 BGE-M3 有 8192 token 窗口，但一条记录动辄上万字，截断后仍能覆盖
+ * 开头的主体论述；本地后端只有 128 token，会被模型自身再截一次。
+ */
+export const EMBED_FULLTEXT_MAX_CHARS = 4000;
+
 /** 构造用于 embedding 的结构化文档文本 */
 function buildEmbeddingText(
   title: string,
   summary: string,
   tags: string[],
   url: string,
+  body?: string,
 ): string {
   const parts: string[] = [];
   if (title) parts.push(`Title: ${title}`);
@@ -918,6 +1065,9 @@ function buildEmbeddingText(
   if (tags.length > 0) parts.push(`Tags: ${tags.join(", ")}`);
   const domain = getUrlDomain(url);
   if (domain) parts.push(`Source: ${domain}`);
+  if (body && body.trim()) {
+    parts.push(`Content: ${body.trim().slice(0, EMBED_FULLTEXT_MAX_CHARS)}`);
+  }
   return parts.length > 0 ? parts.join("\n") : title;
 }
 
@@ -1329,6 +1479,21 @@ async function processQueue(): Promise<void> {
           let technologies: string[] = [];
           let knowledgeEntry: import("./ai-providers/types").KnowledgeEntry | null = null;
 
+          // 正文是否进向量由设置决定：fulltext 模式把提取到的正文并入向量文本，
+          // summary 模式保持原行为（标题+摘要+标签+域名）。正文同时供 LLM 使用，
+          // 因此这里不改变 content 本身，只决定是否把它拼进 embedding 输入。
+          const embedBody =
+            normalizeEmbedContentMode(jobSettings.embedContentMode) === "fulltext"
+              ? content?.markdown
+              : undefined;
+          /** 统一构造向量文本：正文纳入与否只由 embedBody 决定 */
+          const buildText = (
+            title: string,
+            sum: string,
+            tagList: string[],
+            url: string,
+          ) => buildEmbeddingText(title, sum, tagList, url, embedBody);
+
           // LLM 增强（如果启用且有足够内容）
           if (
             jobSettings.enableLLMEnrichment &&
@@ -1366,7 +1531,7 @@ async function processQueue(): Promise<void> {
                 technologies = llmResult.technologies || [];
                 knowledgeEntry = knowledge;
 
-                text = buildEmbeddingText(
+                text = buildText(
                   content.title || job.title,
                   summary,
                   tags,
@@ -1375,13 +1540,13 @@ async function processQueue(): Promise<void> {
               } else {
                 // 无可用 provider，降级到原始摘要
                 text = content
-                  ? buildEmbeddingText(
+                  ? buildText(
                       content.title || job.title,
                       summary || "",
                       [],
                       job.url,
                     )
-                  : buildEmbeddingText(job.title, "", [], job.url);
+                  : buildText(job.title, "", [], job.url);
               }
             } catch (llmError) {
               console.warn(
@@ -1390,23 +1555,23 @@ async function processQueue(): Promise<void> {
               );
               // 降级：使用原始摘要
               text = content
-                ? buildEmbeddingText(
+                ? buildText(
                     content.title || job.title,
                     summary || "",
                     [],
                     job.url,
                   )
-                : buildEmbeddingText(job.title, "", [], job.url);
+                : buildText(job.title, "", [], job.url);
             }
           } else {
             text = content
-              ? buildEmbeddingText(
+              ? buildText(
                   content.title || job.title,
                   summary || "",
                   [],
                   job.url,
                 )
-              : buildEmbeddingText(job.title, "", [], job.url);
+              : buildText(job.title, "", [], job.url);
           }
 
           return {
@@ -2421,11 +2586,20 @@ export async function syncTwitterBookmarks(): Promise<{
               const llmResult = await provider.generateDeepContent(
                 text.slice(0, 4000),
               );
+              // 推文的"正文"就是推文文本本身。注意 texts[i] 已形如
+              // "@handle: 推文内容"，而 title 也是 @handle —— 直接塞进去会重复
+              // 作者名，因此这里只取推文正文部分（含引用推文）。
+              const tweetBody = bookmark.quotedTweetText
+                ? `${bookmark.text}\n\n引用: ${bookmark.quotedTweetText}`
+                : bookmark.text;
               const newText = buildEmbeddingText(
                 `@${bookmark.authorHandle || "unknown"}`,
                 llmResult.summary,
                 llmResult.tags,
                 `https://x.com/${bookmark.authorHandle || "i"}/status/${bookmark.tweetId}`,
+                normalizeEmbedContentMode(settings.embedContentMode) === "fulltext"
+                  ? tweetBody
+                  : undefined,
               );
               const { embedding } = await getEmbedding(
                 newText,

@@ -88,6 +88,15 @@ export default {
       embedBackendHint:
         "로컬은 @ternlight/mini WASM (384차원 벡터, 기기 내에서 완전 동작, 네트워크 불필요)을 사용합니다. 원격은 HTTP Embedding API를 사용합니다.",
       localModel: "로컬 모델",
+      localLangWarn:
+        "⚠️ 이 모델은 영어만 인코딩합니다. 중국어로만 된 임의의 두 문자열 코사인 유사도는 측정 결과 항상 1.0(중국어 토큰이 완전히 버려짐)이며 입력은 128 토큰에서 잘립니다. 중국어 북마크의 벡터 검색은 무작위 순서로 퇴화하고 키워드 검색만 유효합니다. 비영어 콘텐츠에는 원격 다국어 모델(BGE-M3 등)을 사용하세요.",
+      embedContentMode: "벡터화할 내용",
+      embedContentModeSummary: "제목 + 요약 + 태그 (기본값)",
+      embedContentModeFulltext: "제목 + 요약 + 태그 + 페이지 본문",
+      embedContentModeHint:
+        "어떤 텍스트를 벡터로 만들지 결정합니다. 본문을 포함하면 '개념으로 긴 글 검색'의 재현율이 올라가지만 원격 API의 토큰 소비가 늘어납니다. 전환하면 인덱스 전체를 다시 만듭니다.",
+      embedContentModeLocalWarn:
+        "⚠️ 로컬 모델은 영어만 인코딩하고 128 토큰에서 잘리므로 비영어 콘텐츠에서는 본문을 포함해도 거의 효과가 없습니다. 원격 다국어 모델과 함께 사용하세요.",
       localTestSuccess: "✓ 로컬 Embedding 엔진이 정상 작동합니다",
       localEngineInfo: "엔진: {{info}}",
       apiKeyHint: "OpenAI, SiliconFlow, Azure OpenAI 등 호환 API 지원",
@@ -186,6 +195,19 @@ export default {
       autoSyncHint: "설정한 간격으로 GitHub Stars 자동 동기화 (Token 필요)",
       intervalLabel: "동기화 간격 (시간)",
       intervalHint: "1-720, 기본 24",
+      reconcileTitle: "🧹 스타 해제된 리포지토리 정리",
+      reconcileHint:
+        "동기화는 추가만 하므로 스타를 해제한 리포지토리가 색인에 계속 남습니다. 여기서 star 목록을 한 번 완전히 가져와 GitHub가 더 이상 반환하지 않는 로컬 레코드를 삭제합니다. API 일시 오류로 잘못 삭제하지 않도록, 결과가 비어 있거나 삭제 대상이 50%를 넘으면 실행하지 않습니다.",
+      reconcileScan: "스타 해제 항목 스캔",
+      reconcileScanning: "star 목록을 완전히 가져오는 중...",
+      reconcileFound: "{{count}}개가 더 이상 스타 상태가 아닙니다. 확인 후 정리하세요",
+      reconcileClean: "✓ 정리할 레코드가 없습니다",
+      reconcileApply: "{{count}}개 삭제",
+      reconcileDeleting: "정리 중...",
+      reconcileDone: "✓ {{count}}개 레코드와 벡터를 삭제했습니다",
+      reconcileCountChanged:
+        "미리보기는 {{confirmed}}개였고 실제 삭제는 {{actual}}개입니다 (적용 직전에 star 목록을 다시 가져와 결과가 바뀌었습니다)",
+      reconcileFailed: "대조 실패",
     },
 
     twitter: {
@@ -394,6 +416,13 @@ export default {
       stageEnrich: "README 가져오기 실패",
       stageEmbed: "임베딩 실패",
       stageWrite: "쓰기 실패",
+      bulkAll: "모든 실패 레코드",
+      bulkDelete: "{{count}}개 일괄 정리",
+      bulkDeleting: "정리 중...",
+      bulkDeleted: "✓ {{count}}개 레코드와 벡터를 삭제했습니다",
+      bulkConfirmTitle: "이 {{count}}개 레코드를 삭제할까요?",
+      bulkConfirmHint:
+        "브라우저 북마크는 브라우저에서도 제거됩니다. 외부 소스(GitHub / Twitter / 기록)는 로컬 색인과 벡터만 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
     },
 
     dataManagement: {
@@ -446,6 +475,13 @@ export default {
       lastCheck: "마지막 확인",
       never: "확인 안 됨",
       noDeadLinks: "깨진 링크가 없습니다",
+      deadDeleted: "✓ 레코드와 벡터를 삭제했습니다",
+      deadDeleteFailed: "삭제 실패",
+      deadBulkDelete: "{{count}}개 모두 정리",
+      deadBulkDeleted: "✓ 깨진 링크 {{count}}개와 벡터를 삭제했습니다",
+      deadBulkConfirmTitle: "이 {{count}}개 깨진 링크 레코드를 삭제할까요?",
+      deadBulkConfirmHint:
+        "브라우저 북마크는 브라우저에서도 제거됩니다. 외부 소스는 로컬 색인과 벡터만 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
     },
 
     duplicates: {

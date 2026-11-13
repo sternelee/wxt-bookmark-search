@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import {
   Card,
   CardHeader,
@@ -24,6 +24,13 @@ export default function GitHubSettings() {
   } | null>(null);
   const [isSyncing, setIsSyncing] = createSignal(false);
   const [isStopping, setIsStopping] = createSignal(false);
+  const [isReconciling, setIsReconciling] = createSignal(false);
+  const [reconcileResult, setReconcileResult] = createSignal<{
+    total: number;
+    kept: number;
+    removed: { id: string; url: string; title: string }[];
+    skippedReason?: string;
+  } | null>(null);
 
   // 初始化
   getSettings().then((settings) => {
@@ -100,6 +107,105 @@ export default function GitHubSettings() {
       .catch(() => {});
   };
 
+  /**
+   * 对账第一步：只预览不删除。
+   * 反向对账是破坏性操作，必须先让用户看到将要清理哪些记录再确认。
+   */
+  const handleReconcilePreview = async () => {
+    const settings = await getSettings();
+    if (!settings.githubToken) {
+      setStatus({ message: t("options.github.tokenRequired"), type: "error" });
+      return;
+    }
+    setIsReconciling(true);
+    setReconcileResult(null);
+    setStatus({ message: t("options.github.reconcileScanning"), type: "info" });
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: "RECONCILE_GITHUB_STARS",
+        dryRun: true,
+      });
+      if (!result.success) {
+        setStatus({
+          message: `${t("options.github.reconcileFailed")}: ${result.error}`,
+          type: "error",
+        });
+        return;
+      }
+      setReconcileResult(result);
+      if (result.skippedReason) {
+        setStatus({ message: result.skippedReason, type: "info" });
+      } else if (result.removed.length === 0) {
+        setStatus({ message: t("options.github.reconcileClean"), type: "success" });
+      } else {
+        setStatus({
+          message: t("options.github.reconcileFound", {
+            count: result.removed.length,
+          }),
+          type: "info",
+        });
+      }
+    } catch (error) {
+      setStatus({
+        message: `${t("common.communicationError")}: ${error}`,
+        type: "error",
+      });
+    } finally {
+      setIsReconciling(false);
+    }
+  };
+
+  /** 对账第二步：确认后真正删除 */
+  const handleReconcileApply = async () => {
+    const preview = reconcileResult();
+    if (!preview || preview.removed.length === 0) return;
+    setIsReconciling(true);
+    setStatus({ message: t("options.github.reconcileDeleting"), type: "info" });
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: "RECONCILE_GITHUB_STARS",
+        dryRun: false,
+      });
+      if (!result.success) {
+        setStatus({
+          message: `${t("options.github.reconcileFailed")}: ${result.error}`,
+          type: "error",
+        });
+        return;
+      }
+      if (result.skippedReason) {
+        setStatus({ message: result.skippedReason, type: "error" });
+        return;
+      }
+      // 确认到执行之间会重新拉取一次 star 列表，结果可能已变。
+      // 若实际删除数与用户确认的不一致，必须明说，不能让用户以为删的就是看到的。
+      const confirmed = preview.removed.length;
+      const actual = result.removed.length;
+      if (actual !== confirmed) {
+        setStatus({
+          message: t("options.github.reconcileCountChanged", {
+            confirmed,
+            actual,
+          }),
+          type: "info",
+        });
+      } else {
+        setStatus({
+          message: t("options.github.reconcileDone", { count: actual }),
+          type: "success",
+        });
+      }
+      setReconcileResult(null);
+    } catch (error) {
+      setStatus({
+        message: `${t("common.communicationError")}: ${error}`,
+        type: "error",
+      });
+    } finally {
+      setIsReconciling(false);
+    }
+  };
+
   return (
     <Card class="mb-6">
       <CardHeader>
@@ -156,6 +262,53 @@ export default function GitHubSettings() {
         </div>
 
         <StatusAlert status={status()} />
+
+        <div class="mt-5 rounded-md border border-border p-3">
+          <p class="text-sm font-medium mb-1">
+            {t("options.github.reconcileTitle")}
+          </p>
+          <p class="text-xs text-muted-foreground mb-3">
+            {t("options.github.reconcileHint")}
+          </p>
+          <div class="flex gap-3 flex-wrap">
+            <Button
+              variant="outline"
+              onClick={handleReconcilePreview}
+              disabled={isReconciling() || isSyncing()}
+            >
+              {isReconciling()
+                ? t("options.github.reconcileScanning")
+                : t("options.github.reconcileScan")}
+            </Button>
+            <Show when={(reconcileResult()?.removed.length ?? 0) > 0}>
+              <Button
+                variant="destructive"
+                onClick={handleReconcileApply}
+                disabled={isReconciling()}
+              >
+                {t("options.github.reconcileApply", {
+                  count: reconcileResult()!.removed.length,
+                })}
+              </Button>
+            </Show>
+          </div>
+
+          <Show when={(reconcileResult()?.removed.length ?? 0) > 0}>
+            <div class="mt-3 max-h-60 overflow-y-auto space-y-1">
+              {reconcileResult()!.removed.map((item) => (
+                <div class="text-xs p-2 border rounded flex items-start gap-2">
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    class="text-blue-600 hover:underline break-all"
+                  >
+                    {item.title || item.url}
+                  </a>
+                </div>
+              ))}
+            </div>
+          </Show>
+        </div>
 
         {lastSync() && (
           <p class="text-xs text-muted-foreground mt-3">

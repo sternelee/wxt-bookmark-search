@@ -89,6 +89,15 @@ export default {
       embedBackendHint:
         "Local uses @ternlight/mini WASM (384-dim vectors, runs entirely on your device, no network). Remote uses an HTTP embedding API.",
       localModel: "Local model",
+      localLangWarn:
+        "⚠️ This model only encodes English: measured cosine similarity between any two Chinese-only strings is exactly 1.0 (Chinese tokens are dropped entirely), and input is truncated at 128 tokens. Vector search over Chinese bookmarks degrades to random ordering; only keyword search works. Use a remote multilingual model (e.g. BGE-M3) for non-English content.",
+      embedContentMode: "Content to embed",
+      embedContentModeSummary: "Title + summary + tags (default)",
+      embedContentModeFulltext: "Title + summary + tags + page body",
+      embedContentModeHint:
+        "Which text becomes the vector. Including the body improves recall when you describe a long article by its concepts, but raises token usage on remote APIs. Switching rebuilds the whole index.",
+      embedContentModeLocalWarn:
+        "⚠️ The local model only encodes English and truncates at 128 tokens, so including the body gains almost nothing for non-English content. Pair it with a remote multilingual model.",
       localTestSuccess: "✓ Local embedding engine is working",
       localEngineInfo: "Engine: {{info}}",
       apiKeyHint:
@@ -188,6 +197,19 @@ export default {
       autoSyncHint: "Sync starred repos periodically (requires Token above)",
       intervalLabel: "Sync Interval (hours)",
       intervalHint: "1-720, default 24",
+      reconcileTitle: "🧹 Clean up unstarred repos",
+      reconcileHint:
+        "Sync only ever adds records, so repos you unstarred stay indexed forever. This fetches your complete star list once and removes local records GitHub no longer returns. To avoid deleting on an API hiccup, it refuses to run when the source comes back empty or more than 50% of records would be removed.",
+      reconcileScan: "Scan for unstarred repos",
+      reconcileScanning: "Fetching the complete star list...",
+      reconcileFound: "{{count}} records are no longer starred; confirm to clean up",
+      reconcileClean: "✓ Nothing to clean up",
+      reconcileApply: "Remove {{count}} records",
+      reconcileDeleting: "Cleaning up...",
+      reconcileDone: "✓ Removed {{count}} records and their vectors",
+      reconcileCountChanged:
+        "Previewed {{confirmed}}, actually removed {{actual}} (the star list was re-fetched before applying, so the result changed)",
+      reconcileFailed: "Reconcile failed",
     },
 
     twitter: {
@@ -462,6 +484,13 @@ export default {
       stageEnrich: "README fetch failed",
       stageEmbed: "Embedding failed",
       stageWrite: "DB write failed",
+      bulkAll: "All failed records",
+      bulkDelete: "Clean up {{count}} records",
+      bulkDeleting: "Cleaning up...",
+      bulkDeleted: "✓ Removed {{count}} records and their vectors",
+      bulkConfirmTitle: "Delete these {{count}} records?",
+      bulkConfirmHint:
+        "Browser bookmarks are also removed from the browser; external sources (GitHub / Twitter / history) only lose their local index and vectors. This cannot be undone.",
     },
 
     dataManagement: {
@@ -513,6 +542,13 @@ export default {
       lastCheck: "Last Check",
       never: "Never",
       noDeadLinks: "No dead links found",
+      deadDeleted: "✓ Record and its vector removed",
+      deadDeleteFailed: "Delete failed",
+      deadBulkDelete: "Clean up all {{count}}",
+      deadBulkDeleted: "✓ Removed {{count}} dead-link records and their vectors",
+      deadBulkConfirmTitle: "Delete these {{count}} dead-link records?",
+      deadBulkConfirmHint:
+        "Browser bookmarks are also removed from the browser; external sources only lose their local index and vectors. This cannot be undone.",
     },
 
     duplicates: {

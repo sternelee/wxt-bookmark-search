@@ -88,6 +88,15 @@ export default {
       embedBackendHint:
         "本地使用 @ternlight/mini WASM（384 维向量，完全在设备端运行，无网络请求）。远程使用 HTTP Embedding API。",
       localModel: "本地模型",
+      localLangWarn:
+        "⚠️ 该模型只编码英文：实测任意两个纯中文字符串的余弦相似度恒为 1.0（中文 token 被整体丢弃），且输入截断在 128 token。中文书签的向量检索排序会退化为随机，仅关键词检索有效。中文内容请使用远程多语言模型（如 BGE-M3）。",
+      embedContentMode: "向量化内容",
+      embedContentModeSummary: "标题 + 摘要 + 标签（默认）",
+      embedContentModeFulltext: "标题 + 摘要 + 标签 + 页面正文",
+      embedContentModeHint:
+        "决定哪些文本被转成向量。纳入正文能提升「用概念描述搜长文」的召回，但远程 API 的 token 消耗会上升。切换后需要全量重建索引。",
+      embedContentModeLocalWarn:
+        "⚠️ 本地模型只编码英文且截断在 128 token，纳入正文对中文几乎没有收益，建议配合远程多语言模型使用。",
       localTestSuccess: "✓ 本地 Embedding 引擎工作正常",
       localEngineInfo: "引擎: {{info}}",
       apiKeyHint: "支持 OpenAI、SiliconFlow、Azure OpenAI 等兼容 API",
@@ -182,6 +191,19 @@ export default {
       autoSyncHint: "按设定间隔自动同步 GitHub Stars（需先填 Token）",
       intervalLabel: "同步间隔（小时）",
       intervalHint: "1-720，默认 24",
+      reconcileTitle: "🧹 清理已取消的 Star",
+      reconcileHint:
+        "同步只做增量写入，取消 star 的仓库会一直留在索引里。这里会完整拉取一次你的 star 列表，与本地记录对比后清理多余项。为避免 API 抖动误删，源端为空或待删比例超过 50% 时会拒绝执行。",
+      reconcileScan: "扫描已取消的 Star",
+      reconcileScanning: "正在拉取完整 star 列表...",
+      reconcileFound: "发现 {{count}} 条源端已取消的记录，确认后可清理",
+      reconcileClean: "✓ 没有需要清理的记录",
+      reconcileApply: "确认清理 {{count}} 条",
+      reconcileDeleting: "正在清理...",
+      reconcileDone: "✓ 已清理 {{count}} 条记录及其向量",
+      reconcileCountChanged:
+        "预览为 {{confirmed}} 条，实际清理 {{actual}} 条（执行前重新拉取了 star 列表，结果已变化）",
+      reconcileFailed: "对账失败",
     },
 
     twitter: {
@@ -446,6 +468,13 @@ export default {
       stageEnrich: "README 提取失败",
       stageEmbed: "向量化失败",
       stageWrite: "数据写入失败",
+      bulkAll: "全部失败记录",
+      bulkDelete: "批量清理 {{count}} 条",
+      bulkDeleting: "正在清理...",
+      bulkDeleted: "✓ 已清理 {{count}} 条记录及其向量",
+      bulkConfirmTitle: "确定要删除这 {{count}} 条记录吗？",
+      bulkConfirmHint:
+        "浏览器书签会一并从浏览器中移除，外部来源（GitHub / Twitter / 历史）只清理本地索引与向量。此操作不可撤销。",
     },
 
     dataManagement: {
@@ -497,6 +526,13 @@ export default {
       lastCheck: "上次检测",
       never: "从未检测",
       noDeadLinks: "未发现失效链接",
+      deadDeleted: "✓ 已删除该记录及其向量",
+      deadDeleteFailed: "删除失败",
+      deadBulkDelete: "清理全部 {{count}} 条",
+      deadBulkDeleted: "✓ 已清理 {{count}} 条死链记录及其向量",
+      deadBulkConfirmTitle: "确定要删除这 {{count}} 条死链记录吗？",
+      deadBulkConfirmHint:
+        "浏览器书签会一并从浏览器中移除，外部来源只清理本地索引与向量。此操作不可撤销。",
     },
 
     duplicates: {
