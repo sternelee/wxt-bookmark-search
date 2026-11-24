@@ -66,6 +66,7 @@ import {
   getEmbeddingDim,
   isVectorInSpace,
   normalizeLegacySpaceFingerprint,
+  isLegacyLocalSpace,
 } from "../src/embedding-space";
 import { jevRerank, JEV_RERANK_BATCH, type JevConfig } from "../src/jev";
 import type { RawData } from "@orama/orama";
@@ -823,11 +824,11 @@ export default defineBackground(() => {
    *
    * 两种触发情形：
    * 1. 指纹变更：后端 / 模型被换掉，存量向量必然失效
-   * 2. 首次引入指纹（升级迁移）：本地后端存量向量仍是零填充的 1024 维
+   * 2. 首次引入指纹（升级迁移）：存量向量维度与当前 schema 不符
+   * 3. 旧本地引擎迁移：@ternlight/mini → ternlight-mini-cn 同为 384 维，
+   *    靠指纹里的模型标签识别（维度判定抓不到）
    *
-   * 不对远端模型的维度做推断 —— 远端模型维度不受控，按维度判定会导致
-   * 「重建 → 维度仍不匹配 → 再重建」的死循环。跨设备导入的错位向量由
-   * `cloud-sync/blob.ts` 在导入时就地剥离并重新入队。
+   * 远端模型按 getRemoteVectorDim 的确切维度判定，未知模型回落 1024。
    */
   async function runEmbeddingSpaceGuard(): Promise<number> {
     try {
@@ -848,13 +849,29 @@ export default defineBackground(() => {
       const staleCount = records.filter(
         (r) => r.embedding?.length && !isVectorInSpace(r.embedding, settings),
       ).length;
-      // 升级迁移：旧版本本地后端把 384 维零填充到 1024；本地维度是硬事实，可安全判定。
-      // 判据用 rawPrev（归一化前）：归一化会把旧值补齐成非 undefined，若用 prev
-      // 判断则这条迁移路径永远不成立。
-      const legacyPadding =
-        rawPrev === undefined && cfg.backend === "local" && staleCount > 0;
+      // 首次采用当前空间（无指纹）但存量向量维度不符 —— 需要重建。
+      //
+      // 原判据只覆盖本地后端（384 零填充到 1024 的历史迁移）。但远程后端同样
+      // 存在这类存量：维度曾硬编码为 1024，而模型实际返回 1536，那些向量在
+      // 写索引时就被丢弃了，DB 里留着与当前 schema 不符的残骸。判据统一为
+      // "无指纹且存在异维向量"，两种后端都适用，且不会误伤（异维向量本就
+      // 无法进入当前索引）。
+      //
+      // 用 rawPrev（归一化前）：归一化会把旧值补齐成非 undefined，若用 prev
+      // 判断则这条路径永远不成立。
+      const hasVectors = records.some((r) => r.embedding?.length);
+      // 无指纹但有存量向量 —— 无法判断它们属于哪个空间，一律重建。
+      //
+      // 这比"按维度不符"更可靠，因为有些迁移维度是相同的：
+      // - @ternlight/mini → ternlight-mini-cn 都是 384 维（旧模型中文全塌缩）
+      // - local(384) → BAAI/bge-small-en-v1.5(384) 也是 384 维
+      // 维度判定对这两种情况完全失效。指纹缺失只可能是存储被清 / 云同步覆盖 /
+      // 从更早版本升级，重建一次即可（重建后立即写入指纹，不会循环）。
+      const adoptUnknown = rawPrev === undefined && hasVectors;
+      // 指纹明确指向旧本地引擎（用户从旧版本升级，指纹还在）
+      const legacyLocal = cfg.backend === "local" && isLegacyLocalSpace(rawPrev);
       const rebuildBookmarks =
-        records.length > 0 && (spaceChanged || legacyPadding);
+        records.length > 0 && (spaceChanged || adoptUnknown || legacyLocal);
 
       // 代码向量与书签独立判定：无书签的 Code Wiki 用户切换后端后，
       // 代码向量同样失效，不能因书签表为空而跳过重建
@@ -865,10 +882,12 @@ export default defineBackground(() => {
         staleCodeCount = (await db.codeEmbeddings.toArray()).filter(
           (e) => e.vector?.length && !isVectorInSpace(e.vector, settings),
         ).length;
+        // 与书签同一判据：无指纹但有代码向量 → 无法判断空间，重建一次
+        const adoptUnknownCode = rawPrev === undefined;
+        const legacyLocalCode =
+          cfg.backend === "local" && isLegacyLocalSpace(rawPrev);
         rebuildCode =
-          spaceChanged ||
-          // 同书签：用归一化前的 rawPrev 判断"首次采用"，否则这条迁移路径失效
-          (rawPrev === undefined && cfg.backend === "local" && staleCodeCount > 0);
+          spaceChanged || adoptUnknownCode || legacyLocalCode;
       }
 
       if (!rebuildBookmarks && !rebuildCode) {

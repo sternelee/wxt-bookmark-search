@@ -87,10 +87,9 @@ export default {
       embedBackendRemote: "リモート API",
       embedBackendLocal: "ローカル (端末内, API キー不要)",
       embedBackendHint:
-        "ローカルは @ternlight/mini WASM (384次元ベクトル、端末内で完結、ネットワーク不要)。リモートは HTTP Embedding API を使用。",
+        "ローカルは ternlight-mini-cn WASM (384次元ベクトル、中英バイリンガル、端末内で完結、ネットワーク不要)。リモートは HTTP Embedding API を使用。",
       localModel: "ローカルモデル",
-      localLangWarn:
-        "⚠️ このモデルは英語のみをエンコードします。中国語のみの任意の 2 文字列のコサイン類似度は実測で常に 1.0（中国語トークンが完全に破棄される）で、入力は 128 トークンで打ち切られます。中国語ブックマークのベクトル検索はランダムな順序に退化し、キーワード検索のみ有効です。非英語コンテンツにはリモートの多言語モデル（BGE-M3 など）を使用してください。",
+      localModelInfo: "中英バイリンガルモデル。中国語・英語および言語間検索に対応。入力は 128 トークン（約 95 英語語）で切り詰められます。全文ベクトルにはリモートモデル推奨。",
       embedContentMode: "ベクトル化する内容",
       embedContentModeSummary: "タイトル + 要約 + タグ（デフォルト）",
       embedContentModeFulltext: "タイトル + 要約 + タグ + ページ本文",
@@ -105,7 +104,7 @@ export default {
       baseURLHint: "API ベース URL（/v1 を含む）、デフォルト: https://api.openai.com/v1",
       embeddingModel: "Embedding モデル",
       embeddingModelHint:
-        "デフォルト: text-embedding-3-small (1536次元ベクトル)",
+        "デフォルト: text-embedding-3-small (1536次元ベクトル)。次元はモデルにより決まり、変更するとインデックスが自動再構築されます。",
       llmModel: "LLM モデル",
       llmModelHint: "デフォルト: gpt-4o-mini (要約とタグ生成用)",
       enableLLM: "LLM コンテンツ強化を有効化",

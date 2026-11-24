@@ -87,10 +87,9 @@ export default {
       embedBackendRemote: "Remote API",
       embedBackendLocal: "Local (On-device, no API key)",
       embedBackendHint:
-        "Local uses @ternlight/mini WASM (384-dim vectors, runs entirely on your device, no network). Remote uses an HTTP embedding API.",
+        "Local uses ternlight-mini-cn WASM (384-dim vectors, bilingual Chinese-English, runs entirely on your device, no network). Remote uses an HTTP embedding API.",
       localModel: "Local model",
-      localLangWarn:
-        "⚠️ This model only encodes English: measured cosine similarity between any two Chinese-only strings is exactly 1.0 (Chinese tokens are dropped entirely), and input is truncated at 128 tokens. Vector search over Chinese bookmarks degrades to random ordering; only keyword search works. Use a remote multilingual model (e.g. BGE-M3) for non-English content.",
+      localModelInfo: "Bilingual Chinese-English model with cross-language retrieval. Input is truncated at 128 tokens (~95 English words); long text is cut off. Use a remote model for full-text vectors.",
       embedContentMode: "Content to embed",
       embedContentModeSummary: "Title + summary + tags (default)",
       embedContentModeFulltext: "Title + summary + tags + page body",
@@ -105,7 +104,8 @@ export default {
       baseURL: "API Base URL",
       baseURLHint: "API base URL (should include /v1), default: https://api.openai.com/v1",
       embeddingModel: "Embedding Model",
-      embeddingModelHint: "Default: text-embedding-3-small (1536-dim vectors)",
+      embeddingModelHint:
+        "Default: text-embedding-3-small (1536-dim vectors). Dimensions follow the model; changing it rebuilds the index automatically.",
       llmModel: "LLM Model",
       llmModelHint: "Default: gpt-4o-mini (for summaries and tags)",
       enableLLM: "Enable LLM Content Enrichment",

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 // WASM 资产（package exports 未导出 .wasm）由构建钩子复制到 public/，
 // 运行时通过 browser.runtime.getURL 加载：
-// - @ternlight/mini: 本地 embedding 引擎
+// - ternlight-mini-cn: 本地 embedding 引擎（中英双语）
 // - @xberg-io/html-to-markdown-wasm: 本地 HTML→Markdown 转换器（readerBackend = "wasm"）
 import { copyFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,7 +12,7 @@ const WASM_ASSETS: Array<{ source: string; fileName: string }> = [
   {
     source: fileURLToPath(
       new URL(
-        "./node_modules/@ternlight/mini/pkg-web/tern_engine_bg.wasm",
+        "./node_modules/ternlight-mini-cn/pkg-bundler/tern_engine_bg.wasm",
         import.meta.url,
       ),
     ),
@@ -45,7 +45,7 @@ export default defineConfig({
     },
   },
   // 阻止 Vite 把 .wasm 内联成 base64 塞进 background.js：
-  // @xberg-io/html-to-markdown-wasm 与 @ternlight/mini 都用
+  // @xberg-io/html-to-markdown-wasm 与 ternlight-mini-cn 都用
   // `new URL('*.wasm', import.meta.url)` 定位 wasm，Vite 的
   // vite:asset-import-meta-url 插件会把它当资源字面量烘进产物：
   // - 给 new URL 打上 /* @vite-ignore */（该插件显式跳过这种写法）
@@ -99,7 +99,7 @@ export default defineConfig({
       // TypeSafe Jev 评估 API（无 CORS 头，必须走 host permission）
       "https://api.typesafe.ai/*",
     ],
-    // 本地 embedding (@ternlight/mini) 需要 WASM 实例化：
+    // 本地 embedding (ternlight-mini-cn) 需要 WASM 实例化：
     // MV3 默认 CSP (script-src 'self') 禁止 wasm-eval，需显式放开。
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",

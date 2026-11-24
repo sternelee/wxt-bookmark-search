@@ -17,9 +17,6 @@ importers:
       '@orama/orama':
         specifier: ^3.1.18
         version: 3.1.18
-      '@ternlight/mini':
-        specifier: ^0.1.1
-        version: 0.1.1
       '@xberg-io/html-to-markdown-wasm':
         specifier: ^3.18.6
         version: 3.18.6
@@ -50,6 +47,9 @@ importers:
       tailwind-merge:
         specifier: ^3.5.0
         version: 3.5.0
+      ternlight-mini-cn:
+        specifier: 0.1.0
+        version: 0.1.0
       turndown:
         specifier: ^7.2.4
         version: 7.2.4
@@ -714,10 +714,6 @@ packages:
 
   '@swc/helpers@0.5.23':
     resolution: {integrity: sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw==}
-
-  '@ternlight/mini@0.1.1':
-    resolution: {integrity: sha512-nD+4U+lgwpvPY/iklZSbOGVsIcTpv78ptFThbRUSe+i8pMQlNAVaf8A8aiRDKIF0w7xmxi0gWfkssN8gFWyFBw==}
-    engines: {node: '>=18'}
 
   '@tybys/wasm-util@0.10.1':
     resolution: {integrity: sha512-9tTaPJLSiejZKx+Bmog4uSubteqTvFrVrURwkmHixBo0G4seD0zUxp98E1DzUBJxLQ3NPwXrGKDiVjwx/DpPsg==}
@@ -2235,6 +2231,10 @@ packages:
     engines: {node: '>=14.0.0'}
     hasBin: true
 
+  ternlight-mini-cn@0.1.0:
+    resolution: {integrity: sha512-jjwAAxltEfZCp7/y/BKMck5skKlERvjDYEHLSGbzppu02HkPXzh39LrK0Bcq7srQ6n7Yf0716EnZx4FWIEoQLQ==}
+    engines: {node: '>=18'}
+
   thenify-all@1.6.0:
     resolution: {integrity: sha512-RNxQH/qI8/t3thXJDwcstUO4zeqo64+Uy/+sNVRBx4Xn2OX+OZ9oP+iJnNFqplFra2ZUVeKCSa2oVWi3T4uVmA==}
     engines: {node: '>=0.8'}
@@ -3105,8 +3105,6 @@ snapshots:
   '@swc/helpers@0.5.23':
     dependencies:
       tslib: 2.8.1
-
-  '@ternlight/mini@0.1.1': {}
 
   '@tybys/wasm-util@0.10.1':
     dependencies:
@@ -4580,6 +4578,8 @@ snapshots:
     transitivePeerDependencies:
       - tsx
       - yaml
+
+  ternlight-mini-cn@0.1.0: {}
 
   thenify-all@1.6.0:
     dependencies:

@@ -86,10 +86,9 @@ export default {
       embedBackendRemote: "원격 API",
       embedBackendLocal: "로컬 (기기 내, API 키 불필요)",
       embedBackendHint:
-        "로컬은 @ternlight/mini WASM (384차원 벡터, 기기 내에서 완전 동작, 네트워크 불필요)을 사용합니다. 원격은 HTTP Embedding API를 사용합니다.",
+        "로컬은 ternlight-mini-cn WASM (384차원 벡터, 중영 이중언어, 기기 내에서 완전 동작, 네트워크 불필요)을 사용합니다. 원격은 HTTP Embedding API를 사용합니다.",
       localModel: "로컬 모델",
-      localLangWarn:
-        "⚠️ 이 모델은 영어만 인코딩합니다. 중국어로만 된 임의의 두 문자열 코사인 유사도는 측정 결과 항상 1.0(중국어 토큰이 완전히 버려짐)이며 입력은 128 토큰에서 잘립니다. 중국어 북마크의 벡터 검색은 무작위 순서로 퇴화하고 키워드 검색만 유효합니다. 비영어 콘텐츠에는 원격 다국어 모델(BGE-M3 등)을 사용하세요.",
+      localModelInfo: "중영 이중언어 모델로 중국어-영어 및 교차 언어 검색을 지원합니다. 입력은 128 토큰(약 95개 영어 단어)으로 잘립니다. 전체 텍스트 벡터는 원격 모델을 권장합니다.",
       embedContentMode: "벡터화할 내용",
       embedContentModeSummary: "제목 + 요약 + 태그 (기본값)",
       embedContentModeFulltext: "제목 + 요약 + 태그 + 페이지 본문",
@@ -103,7 +102,8 @@ export default {
       baseURL: "API 기본 URL",
       baseURLHint: "API 기본 URL(/v1 포함), 기본값: https://api.openai.com/v1",
       embeddingModel: "Embedding 모델",
-      embeddingModelHint: "기본값: text-embedding-3-small (1536차원 벡터)",
+      embeddingModelHint:
+        "기본값: text-embedding-3-small (1536차원 벡터). 차원은 모델에 따라 결정되며, 변경하면 인덱스가 자동으로 재구축됩니다.",
       llmModel: "LLM 모델",
       llmModelHint: "기본값: gpt-4o-mini (요약 및 태그 생성용)",
       enableLLM: "LLM 콘텐츠 강화 활성화",

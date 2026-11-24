@@ -306,13 +306,13 @@ export default function APISettings() {
                 <span class="font-medium text-foreground">
                   {t("options.api.localModel")}:
                 </span>{" "}
-                ternlight/mini (384-dim, WASM)
+                ternlight-mini-cn (384-dim, WASM, 中英双语)
               </div>
               <Show when={localEngineInfo()}>
                 <div class="break-all">{localEngineInfo()}</div>
               </Show>
-              <div class="mt-2 pt-2 border-t border-border text-amber-600">
-                {t("options.api.localLangWarn")}
+              <div class="mt-2 pt-2 border-t border-border">
+                {t("options.api.localModelInfo")}
               </div>
             </div>
           </Show>

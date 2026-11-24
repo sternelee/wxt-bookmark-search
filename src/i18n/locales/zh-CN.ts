@@ -86,10 +86,9 @@ export default {
       embedBackendRemote: "远程 API",
       embedBackendLocal: "本地 (设备端，无需 API Key)",
       embedBackendHint:
-        "本地使用 @ternlight/mini WASM（384 维向量，完全在设备端运行，无网络请求）。远程使用 HTTP Embedding API。",
+        "本地使用 ternlight-mini-cn WASM（384 维向量，中英双语，完全在设备端运行，无网络请求）。远程使用 HTTP Embedding API。",
       localModel: "本地模型",
-      localLangWarn:
-        "⚠️ 该模型只编码英文：实测任意两个纯中文字符串的余弦相似度恒为 1.0（中文 token 被整体丢弃），且输入截断在 128 token。中文书签的向量检索排序会退化为随机，仅关键词检索有效。中文内容请使用远程多语言模型（如 BGE-M3）。",
+      localModelInfo: "中英双语模型，支持中文、英文及跨语言检索。输入截断在 128 token（约 95 个英文词），超长正文会被截断；全文向量模式建议配合远程模型使用。",
       embedContentMode: "向量化内容",
       embedContentModeSummary: "标题 + 摘要 + 标签（默认）",
       embedContentModeFulltext: "标题 + 摘要 + 标签 + 页面正文",
@@ -103,7 +102,8 @@ export default {
       baseURL: "API 基础地址",
       baseURLHint: "API 基础地址（需包含 /v1），默认: https://api.openai.com/v1",
       embeddingModel: "Embedding 模型",
-      embeddingModelHint: "默认: text-embedding-3-small (1536维向量)",
+      embeddingModelHint:
+        "默认: text-embedding-3-small (1536维向量)。维度由模型决定，更换模型会自动重建索引。",
       llmModel: "LLM 模型",
       llmModelHint: "默认: gpt-4o-mini (用于摘要和标签)",
       enableLLM: "启用 LLM 内容增强",

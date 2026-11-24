@@ -1,17 +1,22 @@
 /**
  * Embedding 统一入口 — 根据 `embedBackend` 路由到本地 (on-device) 或远程 (API) 实现
  *
- * - "local"  → @ternlight/mini (WASM, 384 维, 无网络)
+ * - "local"  → ternlight-mini-cn (WASM, 384 维, 中英双语, 无网络)
  * - "remote" → OpenAI-compatible HTTP API（默认，向后兼容）
  *
  * 公共 API 与 0.x 完全一致，仅新增最后一个可选参数 `embedBackend`。
  * 旧调用方未传该参数时默认 "remote"，行为不变。
  */
 
-import { LOCAL_VECTOR_DIM } from "./embedding-space";
+import {
+  LOCAL_VECTOR_DIM,
+  getRemoteVectorDim,
+  DEFAULT_EMBED_MODEL,
+} from "./embedding-space";
 import { normalizeBaseURL } from "./service-config";
 import {
   localEmbed,
+  localEmbedQuery,
   localBatchEmbed,
   testLocalEmbedding,
   LOCAL_EMBEDDING_DIM,
@@ -19,7 +24,8 @@ import {
 } from "./embedding-local";
 
 export const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-export const DEFAULT_MODEL = "text-embedding-3-small";
+/** 默认远程 embedding 模型（唯一真相源在 embedding-space.ts） */
+export const DEFAULT_MODEL = DEFAULT_EMBED_MODEL;
 const MAX_INPUT_LENGTH = 8000;
 
 /** 嵌入后端选择 */
@@ -194,7 +200,10 @@ export async function getEmbedding(
   if (backend === "local") {
     // 本地后端：忽略 apiKey / baseURL / model；忽略 signal（同步 CPU 调用）
     // 不加零填充 —— Orama schema 维度由 getEmbeddingDim() 决定（local=384）
-    embedding = await localEmbed(text);
+    // ternlight-mini-cn 是非对称双语模型：查询走 embed_query（[QRY] 标记），
+    // 文档走 embed_document（[DOC] 标记），混用会显著拉低检索相似度。
+    embedding =
+      context === "query" ? await localEmbedQuery(text) : await localEmbed(text);
   } else {
     // 远程后端
     const truncatedText = text.slice(0, MAX_INPUT_LENGTH);
@@ -223,6 +232,8 @@ export async function getEmbedding(
     const data = (await response.json()) as EmbeddingResponse;
     embedding = data.data[0].embedding;
     tokens = data.usage.total_tokens;
+
+    assertEmbeddingDim(model, embedding);
   }
 
   embeddingCache.set(text, embedding, context, effectiveModel, backend);
@@ -341,6 +352,7 @@ export async function batchEmbedTexts(
       .map((d) => d.embedding);
 
     embeddings.forEach((embedding, i) => {
+      assertEmbeddingDim(model, embedding);
       const globalIdx = chunkIndices[i];
       results[globalIdx] = embedding;
       embeddingCache.set(chunkOriginals[i], embedding, "doc", effectiveModel, backend);
@@ -351,8 +363,27 @@ export async function batchEmbedTexts(
 }
 
 /**
+ * 校验 API 返回的向量维度与 schema 预期一致。
+ *
+ * Orama schema 按 getEmbeddingDim() 建立，若 API 实际返回的维度与之不符，
+ * 写索引时会被当作"异维向量"逐条丢弃 —— 表现为向量搜索永远返回空，而
+ * 关键词搜索照常工作，极难排查。单条与批量路径都必须调用。
+ */
+function assertEmbeddingDim(model: string, embedding: number[]): void {
+  const expectedDim = getRemoteVectorDim(model);
+  if (embedding.length !== expectedDim) {
+    throw new Error(
+      `Embedding 维度不匹配：模型 ${model} 返回 ${embedding.length} 维，` +
+        `但索引按 ${expectedDim} 维建立。请在设置中确认模型名，或将其加入 ` +
+        `src/embedding-space.ts 的 MODEL_VECTOR_DIMS 表。`,
+    );
+  }
+}
+
+/**
  * BGE-M3 等指令型 embedding 模型需要查询前缀才能正确对齐 query-doc 向量空间。
- * 本地后端使用 MiniLM 蒸馏模型，不加前缀。
+ * 本地后端 (ternlight-mini-cn) 用 embed_query/embed_document 角色标记对齐，
+ * 不需要文本前缀。
  */
 function getQueryInstructionPrefix(model: string, backend: EmbedBackend): string {
   if (backend === "local") return "";

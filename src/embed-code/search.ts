@@ -28,8 +28,8 @@ export async function semanticCodeSearch(
   } = {},
 ): Promise<CodeSearchResult[]> {
   const { baseURL, model, signal, backend, ...searchOpts } = options;
-  // 引擎维度必须与查询向量一致（后端不同 → 维度不同）
-  await ensureCodeSearchEngine(getDimForBackend(backend ?? "remote"));
+  // 引擎维度必须与查询向量一致（后端不同、模型不同 → 维度不同）
+  await ensureCodeSearchEngine(getDimForBackend(backend ?? "remote", model));
   const queryEmbedding = await getQueryEmbedding(query, apiKey, signal, model, baseURL, backend);
   return searchCodeHybrid(query, queryEmbedding, searchOpts);
 }
