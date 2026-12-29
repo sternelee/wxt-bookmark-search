@@ -10,10 +10,15 @@
 
 import {
   LOCAL_VECTOR_DIM,
-  getRemoteVectorDim,
   DEFAULT_EMBED_MODEL,
+  effectiveRemoteModel,
+  getKnownRemoteVectorDim,
+  remoteVectorDimKey,
+  getCachedLearnedRemoteDim,
+  rememberLearnedRemoteDim,
 } from "./embedding-space";
-import { normalizeBaseURL } from "./service-config";
+import { normalizeBaseURL, resolveEmbedConfig } from "./service-config";
+import { getSettings, saveSettings } from "./db";
 import {
   localEmbed,
   localEmbedQuery,
@@ -233,12 +238,207 @@ export async function getEmbedding(
     embedding = data.data[0].embedding;
     tokens = data.usage.total_tokens;
 
-    assertEmbeddingDim(model, embedding);
+    await observeRemoteDim(model, baseURL, embedding.length);
   }
 
   embeddingCache.set(text, embedding, context, effectiveModel, backend);
 
   return { embedding, tokens, cached: false };
+}
+
+/**
+ * 自定义模型维度学习：把 API 实际返回的维度写入 settings.embedModelDims。
+ *
+ * 内建维度表（MODEL_VECTOR_DIMS）未收录的模型不能一律假定 1024：
+ * 首次观察后记住真实维度，后续 getEmbeddingDim / 空间指纹 / 维度校验都复用，
+ * 避免“schema 1024 + 向量 768”导致向量被 Orama 静默丢弃。
+ *
+ * 写操作串行化，并用进程内缓存避免每次嵌入都读 storage。
+ */
+const PROBE_TIMEOUT_MS = 5000;
+const PROBE_FAILURE_TTL_MS = 60_000;
+
+export type RemoteDimChangeHandler = () => Promise<void> | void;
+
+let remoteDimChangeHandler: RemoteDimChangeHandler | null = null;
+
+/** 注册自定义模型维度变化回调（由 background 注入，触发运行期空间重建） */
+export function registerRemoteDimChangeHandler(
+  handler: RemoteDimChangeHandler,
+): void {
+  remoteDimChangeHandler = handler;
+}
+
+interface LearnDimResult {
+  /** 维度是否发生了变化（新增或修正） */
+  changed: boolean;
+  /** 是否已成功持久化（或确认无需写入） */
+  persisted: boolean;
+}
+
+let dimWriteQueue: Promise<void> = Promise.resolve();
+
+async function learnRemoteVectorDim(
+  model: string,
+  baseURL: string,
+  dim: number,
+): Promise<LearnDimResult> {
+  const effectiveModel = effectiveRemoteModel(model);
+  const key = remoteVectorDimKey(baseURL, effectiveModel);
+
+  // 进程内缓存命中：无需再读 storage，也没有变化需要通知
+  if (getCachedLearnedRemoteDim(baseURL, effectiveModel) === dim) {
+    return Promise.resolve({ changed: false, persisted: true });
+  }
+
+  const runPromise = dimWriteQueue.then(async (): Promise<LearnDimResult> => {
+    const settings = await getSettings();
+    const existing = settings.embedModelDims?.[key];
+    if (existing === dim) {
+      rememberLearnedRemoteDim(baseURL, effectiveModel, dim);
+      return { changed: false, persisted: true };
+    }
+    await saveSettings({
+      embedModelDims: { ...(settings.embedModelDims ?? {}), [key]: dim },
+    });
+    rememberLearnedRemoteDim(baseURL, effectiveModel, dim);
+    console.log(
+      `[embedding] Learned dimension ${dim} for custom model "${effectiveModel}"` +
+        (existing ? ` (was ${existing})` : ""),
+    );
+    return { changed: true, persisted: true };
+  });
+
+  // 队列本身永不 reject，避免一次失败卡死后续写
+  dimWriteQueue = runPromise.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  let result: LearnDimResult;
+  try {
+    result = await runPromise;
+  } catch (error) {
+    console.warn("[embedding] Failed to persist learned model dimension:", error);
+    return { changed: false, persisted: false };
+  }
+
+  if (result.changed && remoteDimChangeHandler) {
+    try {
+      await remoteDimChangeHandler();
+    } catch (error) {
+      console.warn("[embedding] Remote dim change handler failed:", error);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * 观察并校验远程 embedding 响应维度。
+ * - 内建模型：必须与已知维度一致，否则直接报错（配置/模型名有误）
+ * - 自定义模型：接受实际维度并持久化，不抛错
+ */
+async function observeRemoteDim(
+  model: string,
+  baseURL: string,
+  actualDim: number,
+): Promise<void> {
+  const effectiveModel = effectiveRemoteModel(model);
+  const known = getKnownRemoteVectorDim(effectiveModel);
+  if (known !== undefined) {
+    if (actualDim !== known) {
+      throw new Error(
+        `Embedding 维度不匹配：模型 ${effectiveModel} 返回 ${actualDim} 维，` +
+          `但内建表记录为 ${known} 维。请在设置中确认模型名是否正确。`,
+      );
+    }
+    return;
+  }
+  await learnRemoteVectorDim(effectiveModel, baseURL, actualDim);
+}
+
+/**
+ * 探测当前远程配置的 embedding 维度（仅针对内建表未收录且尚未学习的模型）。
+ *
+ * 在向量空间守卫 / 搜索引擎初始化之前调用：schema 维度、指纹和校验都依赖
+ * 它。local 后端、缺 API Key、内建模型或已学习过的模型直接返回；
+ * 探测失败仅告警并进入冷却期，后续真实嵌入响应仍会触发学习。
+ */
+let dimProbePromise: Promise<void> | null = null;
+let dimProbeFailure: { key: string; at: number } | null = null;
+
+export function ensureRemoteVectorDim(): Promise<void> {
+  if (!dimProbePromise) {
+    dimProbePromise = probeUnknownRemoteDim().finally(() => {
+      dimProbePromise = null;
+    });
+  }
+  return dimProbePromise;
+}
+
+async function probeUnknownRemoteDim(): Promise<void> {
+  let failureKey: string | null = null;
+  try {
+    const settings = await getSettings();
+    const cfg = resolveEmbedConfig(settings);
+    if (cfg.backend !== "remote" || !cfg.apiKey) return;
+    const model = effectiveRemoteModel(cfg.model);
+    if (getKnownRemoteVectorDim(model) !== undefined) return;
+    const key = remoteVectorDimKey(cfg.baseURL, model);
+    if (settings.embedModelDims?.[key]) {
+      rememberLearnedRemoteDim(cfg.baseURL, model, settings.embedModelDims[key]);
+      return;
+    }
+
+    failureKey = `${cfg.baseURL}|${model}|${cfg.apiKey}`;
+    if (
+      dimProbeFailure &&
+      dimProbeFailure.key === failureKey &&
+      Date.now() - dimProbeFailure.at < PROBE_FAILURE_TTL_MS
+    ) {
+      return;
+    }
+
+    const response = await fetch(`${cfg.baseURL}/embeddings`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ model, input: "test" }),
+      signal: AbortSignal.timeout?.(PROBE_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      const error = (await response.json().catch(() => ({}))) as EmbeddingError;
+      throw new Error(
+        error.error?.message ||
+          error.message ||
+          `probe API error: ${response.status}`,
+      );
+    }
+    const data = (await response.json()) as EmbeddingResponse;
+    const dim = data.data?.[0]?.embedding?.length;
+    if (typeof dim !== "number" || !Number.isInteger(dim) || dim <= 0) {
+      throw new Error("probe response did not contain a valid embedding vector");
+    }
+    const result = await learnRemoteVectorDim(model, cfg.baseURL, dim);
+    if (!result.persisted) {
+      throw new Error("observed dimension could not be persisted");
+    }
+    dimProbeFailure = null;
+    console.log(
+      `[embedding] Probed dimension ${dim} for custom model "${model}" (${cfg.baseURL})`,
+    );
+  } catch (error) {
+    if (failureKey) {
+      dimProbeFailure = { key: failureKey, at: Date.now() };
+    }
+    console.warn(
+      "[embedding] Failed to probe custom model dimension; will learn on first embedding:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 /** 单次 API 请求最大批量条数（仅远程后端使用） */
@@ -351,8 +551,18 @@ export async function batchEmbedTexts(
       .sort((a, b) => a.index - b.index)
       .map((d) => d.embedding);
 
+    if (embeddings.length > 0) {
+      const dim = embeddings[0].length;
+      if (embeddings.some((e) => e.length !== dim)) {
+        throw new Error(
+          `Embedding 批量响应维度不一致：模型 ${effectiveRemoteModel(model)} 同批返回了 ${dim} 维和 ` +
+            `${embeddings.find((e) => e.length !== dim)?.length} 维向量`,
+        );
+      }
+      await observeRemoteDim(model, baseURL, dim);
+    }
+
     embeddings.forEach((embedding, i) => {
-      assertEmbeddingDim(model, embedding);
       const globalIdx = chunkIndices[i];
       results[globalIdx] = embedding;
       embeddingCache.set(chunkOriginals[i], embedding, "doc", effectiveModel, backend);
@@ -360,24 +570,6 @@ export async function batchEmbedTexts(
   }
 
   return results;
-}
-
-/**
- * 校验 API 返回的向量维度与 schema 预期一致。
- *
- * Orama schema 按 getEmbeddingDim() 建立，若 API 实际返回的维度与之不符，
- * 写索引时会被当作"异维向量"逐条丢弃 —— 表现为向量搜索永远返回空，而
- * 关键词搜索照常工作，极难排查。单条与批量路径都必须调用。
- */
-function assertEmbeddingDim(model: string, embedding: number[]): void {
-  const expectedDim = getRemoteVectorDim(model);
-  if (embedding.length !== expectedDim) {
-    throw new Error(
-      `Embedding 维度不匹配：模型 ${model} 返回 ${embedding.length} 维，` +
-        `但索引按 ${expectedDim} 维建立。请在设置中确认模型名，或将其加入 ` +
-        `src/embedding-space.ts 的 MODEL_VECTOR_DIMS 表。`,
-    );
-  }
 }
 
 /**

@@ -4,6 +4,7 @@
  */
 import Dexie, { Table } from "dexie";
 import { isEmbedConfigured, isLLMConfigured } from "./service-config";
+import { clearLearnedRemoteDimCache } from "./embedding-space";
 import type {
   BookmarkRecord,
   IndexQueueRecord,
@@ -526,6 +527,7 @@ export async function saveSettings(settings: Partial<Settings>): Promise<void> {
 
 /** 恢复全部设置为默认值（不清除索引数据） */
 export async function resetSettings(): Promise<void> {
+  clearLearnedRemoteDimCache();
   await browser.storage.local.set({
     [SETTINGS_KEY]: { ...defaultSettings },
   });

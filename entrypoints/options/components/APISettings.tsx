@@ -12,7 +12,8 @@ import { StatusAlert } from "../../../src/components/form/StatusAlert";
 import { getSettings, saveSettings } from "../../../src/db";
 import { testApiKey } from "../../../src/embedding";
 import { testLlmModel } from "../../../src/llm";
-import { isEmbedConfigChanged } from "../../../src/service-config";
+import { isEmbedConfigChanged, resolveEmbedConfig } from "../../../src/service-config";
+import { getKnownRemoteVectorDim } from "../../../src/embedding-space";
 import type { ReaderBackend } from "../../../src/types";
 import { normalizeReaderBackend } from "../../../src/types";
 import type { EmbedContentMode } from "../../../src/types";
@@ -95,13 +96,31 @@ export default function APISettings() {
       const nextEmbeddingModel = (embeddingModel() || "").trim();
       const nextEmbedBaseURL = (embedBaseURL() || "").trim().replace(/\/+$/, "");
       const nextLLMBaseURL = (llmBaseURL() || "").trim().replace(/\/+$/, "");
-      const shouldReindexEmbeddings = isEmbedConfigChanged(currentSettings, {
+      const nextEmbedApiKey = (embedApiKey() || "").trim();
+      const nextOpenaiApiKey = (apiKey() || "").trim();
+      const nextCfg = resolveEmbedConfig({
+        ...currentSettings,
         baseURL: nextBaseURL || undefined,
         embedBaseURL: nextEmbedBaseURL || undefined,
         embeddingModel: nextEmbeddingModel || undefined,
         embedBackend: embedBackend(),
-        embedContentMode: embedContentMode(),
+        embedApiKey: nextEmbedApiKey || undefined,
+        openaiApiKey: nextOpenaiApiKey,
       });
+      const currentCfg = resolveEmbedConfig(currentSettings);
+      // 自定义模型换 Key 后可能才探测成功维度：即使模型/地址未变也重走一次守卫
+      const unknownRemoteKeyChanged =
+        nextCfg.backend === "remote" &&
+        currentCfg.apiKey !== nextCfg.apiKey &&
+        getKnownRemoteVectorDim(nextCfg.model) === undefined;
+      const shouldReindexEmbeddings =
+        isEmbedConfigChanged(currentSettings, {
+          baseURL: nextBaseURL || undefined,
+          embedBaseURL: nextEmbedBaseURL || undefined,
+          embeddingModel: nextEmbeddingModel || undefined,
+          embedBackend: embedBackend(),
+          embedContentMode: embedContentMode(),
+        }) || unknownRemoteKeyChanged;
 
       await saveSettings({
         openaiApiKey: apiKey(),
