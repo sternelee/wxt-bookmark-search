@@ -17,6 +17,18 @@ import type {
 
 const SETTINGS_KEY = "settings";
 
+/** 已移除的旧设置字段：读取/保存时清理，避免旧值（含旧凭据）残留 */
+const REMOVED_SETTINGS_KEYS = [
+  "embedBackend",
+  "embedApiKey",
+  "embedBaseURL",
+  "llmApiKey",
+  "llmBaseURL",
+  "readerBackend",
+  "cloudflareReaderUrl",
+  "cloudflareReaderToken",
+] as const;
+
 /** 概念记录 */
 export interface ConceptRecord {
   id: string; // hash of name
@@ -442,11 +454,6 @@ const defaultSettings: Settings = {
   embeddingModel: "text-embedding-3-small", // 默认 embedding 模型
   llmModel: "gpt-4o-mini", // 默认 LLM 模型
   embedContentMode: "summary", // 默认只用标题+摘要+标签；可切 fulltext 纳入正文
-  // Per-service overrides: undefined = fall back to shared openaiApiKey/baseURL
-  embedApiKey: undefined,
-  embedBaseURL: undefined,
-  llmApiKey: undefined,
-  llmBaseURL: undefined,
   gistSyncEnabled: false,
   gistId: undefined,
   gistDeviceId: undefined,
@@ -491,17 +498,12 @@ let legacySettingsPersisted = false;
 export async function getSettings(): Promise<Settings> {
   const result = await browser.storage.local.get(SETTINGS_KEY);
   const settings = { ...defaultSettings, ...(result[SETTINGS_KEY] as Settings) };
-  // 读取时迁移：清理已移除的 reader 配置（readerBackend / markdown.new / Cloudflare）。
-  // 检测到旧字段时立即写回，确保旧值从 storage 中真正清除
+  // 读取时迁移：清理已移除的旧设置字段（本地 embedding / per-service 覆盖 / reader 配置）。
+  // 检测到旧字段时立即写回，确保旧值（含旧凭据）从 storage 中真正清除
   const stale = settings as Record<string, unknown>;
-  const hasStaleFields =
-    "readerBackend" in stale ||
-    "cloudflareReaderUrl" in stale ||
-    "cloudflareReaderToken" in stale;
+  const hasStaleFields = REMOVED_SETTINGS_KEYS.some((key) => key in stale);
   if (hasStaleFields) {
-    delete stale.readerBackend;
-    delete stale.cloudflareReaderUrl;
-    delete stale.cloudflareReaderToken;
+    for (const key of REMOVED_SETTINGS_KEYS) delete stale[key];
     if (!legacySettingsPersisted) {
       legacySettingsPersisted = true;
       browser.storage.local.set({ [SETTINGS_KEY]: settings }).catch(() => {});
@@ -513,11 +515,9 @@ export async function getSettings(): Promise<Settings> {
 /** 保存设置 */
 export async function saveSettings(settings: Partial<Settings>): Promise<void> {
   const current = await getSettings();
-  const next = { ...current, ...settings } as Settings & {
-    embedBackend?: unknown;
-  };
-  // 已移除的本地 embedding 后端设置：清理旧版本残留字段
-  delete next.embedBackend;
+  const next = { ...current, ...settings } as Settings & Record<string, unknown>;
+  // 清理已移除的旧字段，防止旧同步 blob / 旧版本设置重新写入
+  for (const key of REMOVED_SETTINGS_KEYS) delete next[key];
   await browser.storage.local.set({ [SETTINGS_KEY]: next });
 }
 
@@ -529,10 +529,7 @@ export async function resetSettings(): Promise<void> {
   });
 }
 
-/**
- * 检查 AI 能力是否可用。
- * 兼容 per-service 配置（llmApiKey / embedApiKey）。
- */
+/** 检查 AI 能力是否可用（共享 API Key 配置）。 */
 export async function hasApiKey(): Promise<boolean> {
   const settings = await getSettings();
   return isEmbedConfigured(settings) || isLLMConfigured(settings);

@@ -138,7 +138,6 @@ function formatCodeContext(chunks: CodeVectorResult[]): string {
  * @param baseURL API 基础地址（可选，默认 SiliconFlow）
  * @param embedModel 嵌入模型名（可选，默认 BGE-M3）
  * @param llmModel LLM 模型名（可选，默认 DeepSeek-V3）
- * @param apiKeyForLLM LLM 专用 API Key（可选，默认复用 apiKey）
  * @returns 回答和引用
  */
 export async function askCodebase(
@@ -149,7 +148,6 @@ export async function askCodebase(
   baseURL: string = "https://api.siliconflow.cn/v1",
   embedModel: string = "BAAI/bge-m3",
   llmModel: string = "deepseek-ai/DeepSeek-V3",
-  apiKeyForLLM?: string,
 ): Promise<{
   answer: string;
   citations: { title: string; filePath: string; excerpt: string }[];
@@ -186,17 +184,16 @@ export async function askCodebase(
     contextText = contextText.slice(0, MAX_CONTEXT_LENGTH) + "\n... (truncated)";
   }
 
-  // 4) 调用 LLM（使用 llmModel；llmApiKey 可独立于 embed apiKey）
+  // 4) 调用 LLM（Embedding 与 LLM 共用同一个 API Key / Base URL）
   const endpoint = `${normalizeBaseURL(baseURL)}/chat/completions`;
   const systemPrompt = buildCodeQASystemPrompt();
-  const llmApiKey = apiKeyForLLM || apiKey;
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${llmApiKey}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({

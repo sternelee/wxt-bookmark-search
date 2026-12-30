@@ -28,7 +28,7 @@ export async function autoCreateLLMProvider(
     return null;
   }
 
-  // 创建远程 API provider（需要 apiKey）— 使用 per-service override 或 shared
+  // 创建远程 API provider（需要 apiKey）
   const llm = resolveLLMConfig(settings);
   if (llm.apiKey) {
     return createRemoteLLMProvider(

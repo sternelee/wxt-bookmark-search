@@ -1,8 +1,5 @@
 /**
- * Service config resolution — 让 Embedding 和 LLM 可以指向不同的服务。
- *
- * 优先级：per-service override > 共享 openaiApiKey/baseURL。
- * 设置项未填写时，自动回退到共享配置，保证向后兼容。
+ * Service config resolution — Embedding 和 LLM 共用同一个 API Key 与 Base URL。
  */
 
 import type { Settings } from "./types";
@@ -33,27 +30,23 @@ export interface LLMConfig {
   model?: string;
 }
 
-/** 解析 Embedding 服务配置（override > shared） */
+/** 解析 Embedding 服务配置 */
 export function resolveEmbedConfig(settings: Settings): EmbedConfig {
   return {
-    apiKey: (settings.embedApiKey || settings.openaiApiKey || "").trim(),
+    apiKey: (settings.openaiApiKey || "").trim(),
     baseURL: normalizeBaseURL(
-      settings.embedBaseURL ||
-        settings.baseURL ||
-        "https://api.siliconflow.cn/v1",
+      settings.baseURL || "https://api.siliconflow.cn/v1",
     ),
     model: settings.embeddingModel?.trim() || undefined,
   };
 }
 
-/** 解析 LLM 服务配置（override > shared） */
+/** 解析 LLM 服务配置 */
 export function resolveLLMConfig(settings: Settings): LLMConfig {
   return {
-    apiKey: (settings.llmApiKey || settings.openaiApiKey || "").trim(),
+    apiKey: (settings.openaiApiKey || "").trim(),
     baseURL: normalizeBaseURL(
-      settings.llmBaseURL ||
-        settings.baseURL ||
-        "https://api.siliconflow.cn/v1",
+      settings.baseURL || "https://api.siliconflow.cn/v1",
     ),
     model: settings.llmModel?.trim() || undefined,
   };

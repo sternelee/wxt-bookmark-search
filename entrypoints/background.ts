@@ -17,7 +17,6 @@ import {
 } from "../src/highlight";
 import { getSettings, saveSettings } from "../src/db";
 import {
-  normalizeBaseURL,
   resolveEmbedConfig,
   resolveLLMConfig,
   isLLMConfigured,
@@ -3191,11 +3190,6 @@ function langNameForSettings(lang: string | undefined): string {
   }
 }
 
-function normaliseBaseURL(url: string | undefined, fallback: string): string {
-  // 与 OpenAI SDK 约定一致：baseURL 以 /v1 结尾，端点只拼接资源路径
-  return normalizeBaseURL(url || fallback);
-}
-
 /** 从 symbols 构造最小可用 chunks（fallback when Orama engine empty） */
 function symbolsToChunks(symbols: CodeSymbol[]): CodeChunk[] {
   return symbols.map((s) => ({
@@ -3238,17 +3232,12 @@ async function buildCodeGraphHandler(
   message: Extract<WikiMessage, { type: "BUILD_CODE_GRAPH" }>,
 ) {
   const settings = await getSettings();
-  const embedApiKey = settings.embedApiKey || settings.openaiApiKey || "";
-  const llmApiKey = settings.llmApiKey || settings.openaiApiKey || "";
   const embedCfgForWiki = resolveEmbedConfig(settings);
-  const embedBaseURL = normaliseBaseURL(
-    settings.embedBaseURL || settings.baseURL,
-      "https://api.siliconflow.cn/v1",
-  );
-  const llmBaseURL = normaliseBaseURL(
-    settings.llmBaseURL || settings.baseURL,
-      "https://api.siliconflow.cn/v1",
-  );
+  const llmCfgForWiki = resolveLLMConfig(settings);
+  const embedApiKey = embedCfgForWiki.apiKey;
+  const embedBaseURL = embedCfgForWiki.baseURL;
+  const llmApiKey = llmCfgForWiki.apiKey;
+  const llmBaseURL = llmCfgForWiki.baseURL;
   const embedModel = settings.embeddingModel;
   const llmModel = settings.llmModel;
 
@@ -3446,17 +3435,12 @@ async function syncWikiHandler(
   message: Extract<WikiMessage, { type: "SYNC_WIKI" }>,
 ) {
   const settings = await getSettings();
-  const embedApiKey = settings.embedApiKey || settings.openaiApiKey || "";
-  const llmApiKey = settings.llmApiKey || settings.openaiApiKey || "";
   const embedCfgForWiki = resolveEmbedConfig(settings);
-  const embedBaseURL = normaliseBaseURL(
-    settings.embedBaseURL || settings.baseURL,
-      "https://api.siliconflow.cn/v1",
-  );
-  const llmBaseURL = normaliseBaseURL(
-    settings.llmBaseURL || settings.baseURL,
-      "https://api.siliconflow.cn/v1",
-  );
+  const llmCfgForWiki = resolveLLMConfig(settings);
+  const embedApiKey = embedCfgForWiki.apiKey;
+  const embedBaseURL = embedCfgForWiki.baseURL;
+  const llmApiKey = llmCfgForWiki.apiKey;
+  const llmBaseURL = llmCfgForWiki.baseURL;
   const embedModel = settings.embeddingModel;
   const llmModel = settings.llmModel;
 
@@ -3578,7 +3562,7 @@ async function askCodebaseHandler(
   const settings = await getSettings();
   const embedCfg = resolveEmbedConfig(settings);
   const embedApiKey = embedCfg.apiKey;
-  const llmApiKey = settings.llmApiKey || settings.openaiApiKey || "";
+  const llmApiKey = resolveLLMConfig(settings).apiKey;
   if (!embedApiKey || !llmApiKey) {
     return { success: false, error: "No API key configured" };
   }
@@ -3600,14 +3584,7 @@ async function askCodebaseHandler(
   // 2) 构造 chunks（symbol 级别）
   const chunks = symbolsToChunks(symbols);
 
-  const embedBaseURL = normaliseBaseURL(
-    settings.embedBaseURL || settings.baseURL,
-      "https://api.siliconflow.cn/v1",
-  );
-  const llmBaseURL = normaliseBaseURL(
-    settings.llmBaseURL || settings.baseURL,
-      "https://api.siliconflow.cn/v1",
-  );
+  const embedBaseURL = embedCfg.baseURL;
 
   // 3) Embed query + pool-based cosine sim across N workers
   const { getQueryEmbedding } = await import("../src/embedding");
@@ -3641,7 +3618,6 @@ async function askCodebaseHandler(
     embedBaseURL,
     settings.embeddingModel,
     settings.llmModel,
-    llmApiKey,
   );
   return {
     success: true,

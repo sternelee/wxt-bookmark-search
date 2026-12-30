@@ -30,12 +30,6 @@ export default function APISettings() {
     createSignal<EmbedContentMode>("summary");
   const [embeddingTested, setEmbeddingTested] = createSignal(false);
   const [showAdvanced, setShowAdvanced] = createSignal(false);
-  // Per-service override: LLM / Embedding 可指向不同服务。默认收起隐藏。
-  const [showPerService, setShowPerService] = createSignal(false);
-  const [embedApiKey, setEmbedApiKey] = createSignal("");
-  const [embedBaseURL, setEmbedBaseURL] = createSignal("");
-  const [llmApiKey, setLLMApiKey] = createSignal("");
-  const [llmBaseURL, setLLMBaseURL] = createSignal("");
   const [status, setStatus] = createSignal<{
     message: string;
     type: "success" | "error" | "info";
@@ -56,17 +50,11 @@ export default function APISettings() {
       provider === "disabled" ? "disabled" : "remote",
     );
     setEmbedContentMode(normalizeEmbedContentMode(settings.embedContentMode));
-    // Per-service override 初始化
-    setEmbedApiKey(settings.embedApiKey || "");
-    setEmbedBaseURL(settings.embedBaseURL || "");
-    setLLMApiKey(settings.llmApiKey || "");
-    setLLMBaseURL(settings.llmBaseURL || "");
   });
 
   const handleSave = async () => {
-    // Embedding 可用 per-service Key 覆盖共享 Key
-    const embedUsable = !!(embedApiKey() || apiKey()).trim();
-    if (!embedUsable) {
+    const apiKeyValue = (apiKey() || "").trim();
+    if (!apiKeyValue) {
       setStatus({ message: t("options.api.apiKeyRequired"), type: "error" });
       return;
     }
@@ -76,17 +64,11 @@ export default function APISettings() {
       const currentSettings = await getSettings();
       const nextBaseURL = (baseURL() || "").trim().replace(/\/+$/, "");
       const nextEmbeddingModel = (embeddingModel() || "").trim();
-      const nextEmbedBaseURL = (embedBaseURL() || "").trim().replace(/\/+$/, "");
-      const nextLLMBaseURL = (llmBaseURL() || "").trim().replace(/\/+$/, "");
-      const nextEmbedApiKey = (embedApiKey() || "").trim();
-      const nextOpenaiApiKey = (apiKey() || "").trim();
       const nextCfg = resolveEmbedConfig({
         ...currentSettings,
         baseURL: nextBaseURL || undefined,
-        embedBaseURL: nextEmbedBaseURL || undefined,
         embeddingModel: nextEmbeddingModel || undefined,
-        embedApiKey: nextEmbedApiKey || undefined,
-        openaiApiKey: nextOpenaiApiKey,
+        openaiApiKey: apiKeyValue,
       });
       const currentCfg = resolveEmbedConfig(currentSettings);
       // 自定义模型换 Key 后可能才探测成功维度：即使模型/地址未变也重走一次守卫
@@ -96,23 +78,18 @@ export default function APISettings() {
       const shouldReindexEmbeddings =
         isEmbedConfigChanged(currentSettings, {
           baseURL: nextBaseURL || undefined,
-          embedBaseURL: nextEmbedBaseURL || undefined,
           embeddingModel: nextEmbeddingModel || undefined,
           embedContentMode: embedContentMode(),
         }) || unknownRemoteKeyChanged;
 
       await saveSettings({
-        openaiApiKey: apiKey(),
+        openaiApiKey: apiKeyValue,
         baseURL: baseURL() || undefined,
         embeddingModel: embeddingModel() || undefined,
         embedContentMode: embedContentMode(),
         llmModel: llmModel() || undefined,
         enableLLMEnrichment: enableLLMEnrichment(),
         aiProvider: aiProvider(),
-        embedApiKey: embedApiKey() || undefined,
-        embedBaseURL: embedBaseURL() || undefined,
-        llmApiKey: llmApiKey() || undefined,
-        llmBaseURL: llmBaseURL() || undefined,
       });
 
       if (shouldReindexEmbeddings) {
@@ -146,23 +123,18 @@ export default function APISettings() {
   const handleTest = async () => {
     setIsTesting(true);
     try {
-      if (!(embedApiKey() || apiKey()).trim()) {
+      const apiKeyValue = (apiKey() || "").trim();
+      if (!apiKeyValue) {
         setStatus({ message: t("options.api.apiKeyRequired"), type: "error" });
         return;
       }
-
-      // Per-service override 生效判断：apiKey 或 baseURL 任一不同
-      const embedHasOverride = !!embedApiKey().trim() || !!embedBaseURL().trim();
-      const llmHasOverride = !!llmApiKey().trim() || !!llmBaseURL().trim();
-      const separateServices = embedHasOverride || llmHasOverride;
+      const apiBaseURL = (baseURL() || "").trim();
 
       // Embedding 测试（始终跑，embedding 必需要）
-      const embedKey = (embedApiKey() || apiKey()).trim();
-      const embedBase = (embedBaseURL() || baseURL()).trim();
       const embedP = testApiKey(
-        embedKey,
+        apiKeyValue,
         embeddingModel() || undefined,
-        embedBase,
+        apiBaseURL,
       ).then(
         (v) => ({ ok: true as const, value: v as true }),
         (err) => ({
@@ -175,9 +147,9 @@ export default function APISettings() {
       const llmP =
         enableLLMEnrichment() && aiProvider() === "remote"
           ? testLlmModel(
-              (llmApiKey() || apiKey()).trim(),
+              apiKeyValue,
               llmModel() || undefined,
-              (llmBaseURL() || baseURL()).trim(),
+              apiBaseURL,
             ).then(
               () => ({ ok: true as const }),
               (err) => ({
@@ -189,66 +161,13 @@ export default function APISettings() {
 
       const [embedResult, llmResult] = await Promise.all([embedP, llmP]);
 
-      // 组装结果消息：服务分开时逐项报告，合并时只显示一个汇总
-      if (!separateServices) {
-        if (!embedResult.ok) {
-          setStatus({ message: embedResult.message, type: "error" });
-        } else if (!llmResult.ok && !(llmResult as { skipped?: boolean }).skipped) {
-          setStatus({ message: llmResult.message, type: "error" });
-        } else {
-          setStatus({
-            message: t("options.api.testSuccess"),
-            type: "success",
-          });
-        }
-        return;
-      }
-
-      // separateServices 模式：逐项报告
-      const embedLabel = t("options.api.testServiceEmbed");
-      const llmLabel = t("options.api.testServiceLLM");
-      const lines: { label: string; ok: boolean; message?: string }[] = [];
-      lines.push({
-        label: embedLabel,
-        ok: embedResult.ok,
-        message: embedResult.ok ? undefined : embedResult.message,
-      });
-      if (!("skipped" in llmResult) || !llmResult.skipped) {
-        lines.push({
-          label: llmLabel,
-          ok: llmResult.ok,
-          message: llmResult.ok ? undefined : llmResult.message,
-        });
-      }
-
-      const allOk = lines.every((l) => l.ok);
-      const okCount = lines.filter((l) => l.ok).length;
-      const failCount = lines.length - okCount;
-
-      let message: string;
-      if (allOk) {
-        message = t("options.api.testBothOk");
-      } else if (failCount === lines.length) {
-        // 两项都失败
-        const embedErr = lines[0].message || "";
-        const llmErr = lines[1]?.message || "";
-        message = t("options.api.testBothFail", {
-          embed: embedErr,
-          llm: llmErr,
-        });
+      if (!embedResult.ok) {
+        setStatus({ message: embedResult.message, type: "error" });
+      } else if (!llmResult.ok && !(llmResult as { skipped?: boolean }).skipped) {
+        setStatus({ message: llmResult.message, type: "error" });
       } else {
-        // 一项失败一项成功
-        const failed = lines.find((l) => !l.ok)!;
-        message = t("options.api.testPartialFail", {
-          failedService: failed.label,
-          error: failed.message || "",
-        });
+        setStatus({ message: t("options.api.testSuccess"), type: "success" });
       }
-
-      setStatus({
-        message,
-        type: allOk ? "success" : "error",
-      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       setStatus({ message: msg, type: "error" });
@@ -329,103 +248,6 @@ export default function APISettings() {
                 onChange={(value) => setLLMModel(value)}
                 hint={t("options.api.llmModelHint")}
               />
-            </div>
-          </Show>
-        </div>
-
-        {/* Per-service override：默认收起隐藏 */}
-        <div class="mt-4">
-          <button
-            type="button"
-            onClick={() => setShowPerService(!showPerService())}
-            class="text-sm text-blue-600 hover:text-blue-800 flex items-center gap-1"
-          >
-            {showPerService() ? "▼" : "▶"}{" "}
-            <span class="font-medium">
-              {t("options.api.perService")}
-            </span>
-          </button>
-          <p class="text-xs text-muted-foreground mt-1">
-            {t("options.api.perServiceHint")}
-          </p>
-
-          <Show when={showPerService()}>
-            <div class="mt-3 space-y-4 pl-2 border-l-2 border-gray-200">
-              {/* Embedding service override */}
-              <div class="rounded-md border border-border p-3 space-y-3">
-                <div class="text-sm font-semibold">
-                  {t("options.api.perServiceEmbedTitle")}
-                </div>
-                <p class="text-xs text-muted-foreground -mt-2">
-                  {t("options.api.perServiceEmbedHint")}
-                </p>
-                <InputField
-                  label={t("options.api.perServiceApiKey")}
-                  type="password"
-                  placeholder={
-                    apiKey()
-                      ? t("options.api.perServiceInheritHint", {
-                          value: "***",
-                        })
-                      : ""
-                  }
-                  value={embedApiKey()}
-                  onChange={(value) => setEmbedApiKey(value)}
-                />
-                <InputField
-                  label={t("options.api.perServiceBaseURL")}
-                  placeholder={
-                    baseURL() ||
-                    "https://api.openai.com/v1"
-                  }
-                  value={embedBaseURL()}
-                  onChange={(value) => setEmbedBaseURL(value)}
-                />
-                <InputField
-                  label={t("options.api.perServiceModel")}
-                  placeholder="BAAI/bge-m3"
-                  value={embeddingModel()}
-                  onChange={(value) => setEmbeddingModel(value)}
-                />
-              </div>
-
-              {/* LLM service override */}
-              <div class="rounded-md border border-border p-3 space-y-3">
-                <div class="text-sm font-semibold">
-                  {t("options.api.perServiceLLMTitle")}
-                </div>
-                <p class="text-xs text-muted-foreground -mt-2">
-                  {t("options.api.perServiceLLMHint")}
-                </p>
-                <InputField
-                  label={t("options.api.perServiceApiKey")}
-                  type="password"
-                  placeholder={
-                    apiKey()
-                      ? t("options.api.perServiceInheritHint", {
-                          value: "***",
-                        })
-                      : ""
-                  }
-                  value={llmApiKey()}
-                  onChange={(value) => setLLMApiKey(value)}
-                />
-                <InputField
-                  label={t("options.api.perServiceBaseURL")}
-                  placeholder={
-                    baseURL() ||
-                    "https://api.openai.com/v1"
-                  }
-                  value={llmBaseURL()}
-                  onChange={(value) => setLLMBaseURL(value)}
-                />
-                <InputField
-                  label={t("options.api.perServiceModel")}
-                  placeholder="deepseek-ai/DeepSeek-V3"
-                  value={llmModel()}
-                  onChange={(value) => setLLMModel(value)}
-                />
-              </div>
             </div>
           </Show>
         </div>
