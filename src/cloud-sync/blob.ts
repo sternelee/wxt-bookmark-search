@@ -11,6 +11,7 @@ import {
   scheduleSaveSearchEngine,
 } from "../search-engine";
 import { embeddingSpaceId, getEmbeddingDim, isVectorInSpace } from "../embedding-space";
+import { ensureRemoteVectorDim } from "../embedding";
 import { enqueueBookmarksForReindex } from "../indexer";
 import type { BookmarkRecord } from "../types";
 import {
@@ -88,6 +89,8 @@ export async function importSyncBlob(blob: CloudSyncBlob): Promise<{
   if (blob.settings) {
     await saveSettings(blob.settings);
   }
+  // 同步导入的设置可能指向未收录的自定义模型：先探测维度再计算空间指纹
+  await ensureRemoteVectorDim();
   const settings = await getSettings();
   const space = embeddingSpaceId(settings);
   const dim = getEmbeddingDim(settings);

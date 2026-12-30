@@ -207,6 +207,13 @@ export interface Settings {
   embedSpaceFingerprint?: string;
 
   /**
+   * 已探测到的远程 embedding 模型维度（key = `<baseURL>|<model>`）。
+   * 仅用于 `MODEL_VECTOR_DIMS` 未收录的自定义模型：首次调用 API 后写入实际维度，
+   * 后续 schema / 指纹 / 维度校验都复用，避免未知模型一律回落 1024 导致误判。
+   */
+  embedModelDims?: Record<string, number>;
+
+  /**
    * 页面内容提取后端：
    * - "wasm" = 本地 WASM 转换 (@xberg-io/html-to-markdown-wasm，默认，完全离线，零第三方请求)
    * - "jina" = Jina Reader (第三方共享限流)

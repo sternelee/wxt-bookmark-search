@@ -39,6 +39,8 @@ import {
   getCacheStats,
   clearEmbeddingCache,
   hasCachedQuery,
+  ensureRemoteVectorDim,
+  registerRemoteDimChangeHandler,
 } from "../src/embedding";
 import {
   initSearchEngine,
@@ -147,6 +149,10 @@ let pendingGistSync = false;
 
 /** 启动期向量空间校验 — 多个初始化共用同一个 Promise，避免重复重建 */
 let embedSpaceGuard: Promise<number> | null = null;
+/** 守卫是否正在执行（用于避免维度回调在守卫内部递归触发） */
+let embedSpaceGuardRunning = false;
+/** 守卫执行期间发生维度变化时，结束后补一次重校验 */
+let pendingDimRevalidation = false;
 /**
  * 后台代码向量重嵌入（守卫触发时赋值）。
  * 代码索引初始化必须等它完成，避免用混合空间的向量重建索引；
@@ -434,6 +440,8 @@ async function importBookmarksData(
   );
   if (valid.length === 0) return { imported: 0, requeued: 0 };
 
+  // 自定义远程模型：先探测/补齐实际维度，避免存量向量被误判为异维并重新入队
+  await ensureRemoteVectorDim();
   const settings = await getSettings();
   const inSpace = valid.filter(
     (r) =>
@@ -773,6 +781,8 @@ export default defineBackground(() => {
 
   // 初始化搜索引擎 (Orama)。新文档写入会等待此 Promise，避免启动期
   // 本地 384 维向量写进尚未切换的旧 1024 维引擎（upsert 先于 init 完成）。
+  // 运行期学到自定义模型的新维度时，通过回调重建当前会话的索引。
+  registerRemoteDimChangeHandler(() => handleRemoteDimChange());
   const searchEngineReady = initSearchAndPopulate();
   registerSearchEngineReadyFn(() => searchEngineReady);
 
@@ -791,12 +801,15 @@ export default defineBackground(() => {
   initSourceSyncAlarms();
 
   // 首次启动时检查是否需要索引（索引只需要 embedding，本地后端无需 Key）
-  getSettings().then((settings) => {
-    if (isEmbedConfigured(settings)) {
-      console.log("[FlowSearch] Embedding configured, starting initial index...");
-      indexAllBookmarks();
-    }
-  });
+  // 已知模型无需探测；自定义模型先探测维度再初始化索引，避免 schema 按错误后备维度建立
+  ensureRemoteVectorDim()
+    .then(() => getSettings())
+    .then((settings) => {
+      if (isEmbedConfigured(settings)) {
+        console.log("[FlowSearch] Embedding configured, starting initial index...");
+        indexAllBookmarks();
+      }
+    });
 
   /** 初始化 LLM provider */
   async function initLLMProvider(): Promise<void> {
@@ -821,16 +834,20 @@ export default defineBackground(() => {
    * 失去意义），必须丢弃并重建。仅靠「用户在设置页重新保存」不够：云同步导入、
    * 跨设备覆盖、直接修改 storage 都不会经过那条路径。
    *
-   * 两种触发情形：
+   * 触发情形：
    * 1. 指纹变更：后端 / 模型被换掉，存量向量必然失效
-   * 2. 首次引入指纹（升级迁移）：本地后端存量向量仍是零填充的 1024 维
+   * 2. 首次引入指纹（升级迁移）：存量向量维度与当前 schema 不符
+   * 3. 无指纹但存在存量向量：无法判断其所属空间（例如模型维度相同但语义空间
+   *    不同），统一重建一次
    *
-   * 不对远端模型的维度做推断 —— 远端模型维度不受控，按维度判定会导致
-   * 「重建 → 维度仍不匹配 → 再重建」的死循环。跨设备导入的错位向量由
-   * `cloud-sync/blob.ts` 在导入时就地剥离并重新入队。
+   * 远端模型：内建模型按已知维度校验，自定义模型首次探测后按实际维度校验
+   * （从未探测成功过时回落 1024，首个嵌入响应会补学并触发下一次重建）。
    */
   async function runEmbeddingSpaceGuard(): Promise<number> {
     try {
+      // 自定义远程模型先探测并持久化实际维度，后续空间指纹 / isVectorInSpace
+      // 都依赖 settings.embedModelDims，必须在读取 settings 之前完成
+      await ensureRemoteVectorDim();
       const settings = await getSettings();
       const cfg = resolveEmbedConfig(settings);
       // 无法重新嵌入时（远端后端缺 API Key）保留现状，下次启动再校验
@@ -848,13 +865,19 @@ export default defineBackground(() => {
       const staleCount = records.filter(
         (r) => r.embedding?.length && !isVectorInSpace(r.embedding, settings),
       ).length;
-      // 升级迁移：旧版本本地后端把 384 维零填充到 1024；本地维度是硬事实，可安全判定。
-      // 判据用 rawPrev（归一化前）：归一化会把旧值补齐成非 undefined，若用 prev
+      // 无指纹但有存量向量 —— 无法判断它们属于哪个空间，一律重建。
+      //
+      // 原判据只覆盖本地后端（384 零填充到 1024 的历史迁移）。但远程后端同样
+      // 存在这类存量：维度曾硬编码为 1024，而模型实际返回 1536，那些向量在
+      // 写索引时就被丢弃了，DB 里留着与当前 schema 不符的残骸。
+      // 维度判定还可能漏掉同维度但不同空间的迁移，因此统一按"无指纹且存在
+      // 存量向量"触发一次重建（重建后立即写入指纹，不会循环）。
+      //
+      // 用 rawPrev（归一化前）：归一化会把旧值补齐成非 undefined，若用 prev
       // 判断则这条迁移路径永远不成立。
-      const legacyPadding =
-        rawPrev === undefined && cfg.backend === "local" && staleCount > 0;
-      const rebuildBookmarks =
-        records.length > 0 && (spaceChanged || legacyPadding);
+      const hasVectors = records.some((r) => r.embedding?.length);
+      const adoptUnknown = rawPrev === undefined && hasVectors;
+      const rebuildBookmarks = records.length > 0 && (spaceChanged || adoptUnknown);
 
       // 代码向量与书签独立判定：无书签的 Code Wiki 用户切换后端后，
       // 代码向量同样失效，不能因书签表为空而跳过重建
@@ -865,10 +888,9 @@ export default defineBackground(() => {
         staleCodeCount = (await db.codeEmbeddings.toArray()).filter(
           (e) => e.vector?.length && !isVectorInSpace(e.vector, settings),
         ).length;
-        rebuildCode =
-          spaceChanged ||
-          // 同书签：用归一化前的 rawPrev 判断"首次采用"，否则这条迁移路径失效
-          (rawPrev === undefined && cfg.backend === "local" && staleCodeCount > 0);
+        // 与书签同一判据：无指纹但有代码向量 → 无法判断空间，重建一次
+        const adoptUnknownCode = rawPrev === undefined;
+        rebuildCode = spaceChanged || adoptUnknownCode;
       }
 
       if (!rebuildBookmarks && !rebuildCode) {
@@ -953,9 +975,39 @@ export default defineBackground(() => {
     }
   }
 
+  /** 运行期维度变化：守卫正在执行时先记标记，结束后补一次重校验 */
+  function handleRemoteDimChange(): Promise<void> | void {
+    if (embedSpaceGuardRunning) {
+      pendingDimRevalidation = true;
+      return;
+    }
+    return revalidateEmbeddingSpace()
+      .then(() => undefined)
+      .catch((error) => {
+        console.error("[FlowSearch] Runtime space revalidation failed:", error);
+      });
+  }
+
   /** 向量空间校验（同一 SW 生命周期内只跑一次） */
   function ensureEmbeddingSpace(): Promise<number> {
-    if (!embedSpaceGuard) embedSpaceGuard = runEmbeddingSpaceGuard();
+    if (!embedSpaceGuard) {
+      embedSpaceGuardRunning = true;
+      embedSpaceGuard = runEmbeddingSpaceGuard().finally(() => {
+        embedSpaceGuardRunning = false;
+        if (pendingDimRevalidation) {
+          pendingDimRevalidation = false;
+          // 延后到当前微任务链结束，避免在 finally 内递归
+          queueMicrotask(() => {
+            void revalidateEmbeddingSpace().catch((error) => {
+              console.error(
+                "[FlowSearch] Deferred space revalidation failed:",
+                error,
+              );
+            });
+          });
+        }
+      });
+    }
     return embedSpaceGuard;
   }
 
@@ -2980,6 +3032,7 @@ export default defineBackground(() => {
           }
           case "SEMANTIC_CODE_SEARCH": {
             const { semanticCodeSearch } = await import("../src/embed-code/search");
+            await ensureRemoteVectorDim();
             const settings = await getSettings();
             const embedCfg = resolveEmbedConfig(settings);
             if (embedCfg.backend !== "local" && !embedCfg.apiKey) {
@@ -2991,8 +3044,9 @@ export default defineBackground(() => {
               {
                 repoUrl: message.repoUrl,
                 limit: message.limit || 20,
-                baseURL: settings.embedBaseURL || settings.baseURL,
-                model: settings.embeddingModel,
+                baseURL: embedCfg.baseURL,
+                model: embedCfg.model,
+                learnedDims: settings.embedModelDims,
                 backend: embedCfg.backend,
               },
             );

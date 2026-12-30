@@ -25,11 +25,15 @@ export async function semanticCodeSearch(
     model?: string;
     signal?: AbortSignal;
     backend?: "local" | "remote";
+    /** 已探测的自定义模型维度（来自 settings.embedModelDims） */
+    learnedDims?: Record<string, number>;
   } = {},
 ): Promise<CodeSearchResult[]> {
-  const { baseURL, model, signal, backend, ...searchOpts } = options;
-  // 引擎维度必须与查询向量一致（后端不同 → 维度不同）
-  await ensureCodeSearchEngine(getDimForBackend(backend ?? "remote"));
+  const { baseURL, model, signal, backend, learnedDims, ...searchOpts } = options;
+  // 引擎维度必须与查询向量一致（后端不同、模型不同 → 维度不同）
+  await ensureCodeSearchEngine(
+    getDimForBackend(backend ?? "remote", model, { baseURL, learnedDims }),
+  );
   const queryEmbedding = await getQueryEmbedding(query, apiKey, signal, model, baseURL, backend);
   return searchCodeHybrid(query, queryEmbedding, searchOpts);
 }
