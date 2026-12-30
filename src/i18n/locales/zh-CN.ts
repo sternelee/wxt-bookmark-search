@@ -66,7 +66,7 @@ export default {
     allBookmarks: "全部书签",
     indexing: "⚡ 正在同步索引...",
     searchHint: "在地址栏输入 bi <关键词> 即可搜索书签",
-    poweredBy: "Powered by OpenAI & Jina AI",
+    poweredBy: "Powered by OpenAI",
   },
 
   options: {
@@ -96,11 +96,6 @@ export default {
       llmModelHint: "默认: gpt-4o-mini (用于摘要和标签)",
       enableLLM: "启用 LLM 内容增强",
       enableLLMHint: "使用 LLM 生成摘要和标签，提升搜索质量",
-      readerBackend: "内容提取方式",
-      readerBackendJina: "Jina Reader",
-      readerBackendWasm: "本地 WASM 转换（零第三方请求）",
-      readerBackendHint:
-        "本地提取失败时使用的提取方式；默认「本地 WASM」完全离线（Rust 核心引擎在本机转换，无第三方请求与限流），也可切换 Jina Reader。若所选方式也无法获取，说明页面大概率已无法访问，不会自动回退另一服务。",
       advanced: "高级设置",
       apiKeyRequired: "请输入 API Key",
       saved: "✓ 设置已保存",

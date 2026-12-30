@@ -110,9 +110,6 @@ const RATE_LIMITER_DEFAULTS = {
 
 /** 各端点独立限流器，避免某端点 429 拖累其他请求 */
 const embeddingLimiter = new RateLimiter("embedding", RATE_LIMITER_DEFAULTS);
-/** 第三方 reader 共用限流参数：基础延迟高于默认，降低触发 429 的频率 */
-const READER_LIMITER_OPTIONS = { ...RATE_LIMITER_DEFAULTS, minDelay: 500 };
-const jinaLimiter = new RateLimiter("jina", READER_LIMITER_OPTIONS);
 const githubLimiter = new RateLimiter("github", {
   ...RATE_LIMITER_DEFAULTS,
   maxDelay: 30000,
@@ -984,64 +981,6 @@ function getUrlDomain(url: string): string {
   }
 }
 
-function isPrivateIpv4Host(hostname: string): boolean {
-  const parts = hostname.split(".").map((part) => Number(part));
-  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part))) {
-    return false;
-  }
-
-  const [a, b] = parts;
-  return (
-    a === 10 ||
-    a === 127 ||
-    a === 192 && b === 168 ||
-    a === 169 && b === 254 ||
-    a === 172 && b >= 16 && b <= 31
-  );
-}
-
-function isPrivateReaderHost(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return (
-    normalized === "localhost" ||
-    normalized === "0.0.0.0" ||
-    normalized === "::1" ||
-    normalized === "[::1]" ||
-    normalized.endsWith(".local") ||
-    normalized.endsWith(".internal") ||
-    isPrivateIpv4Host(normalized)
-  );
-}
-
-/**
- * 校验第三方 reader 可安全访问的公网 URL：仅允许 http/https、拒绝内网/私网地址。
- * 返回脱敏后的 URL（去除内嵌凭证、查询参数、hash），不可用返回 null。
- */
-function sanitizeReaderUrl(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
-    }
-    if (isPrivateReaderHost(parsed.hostname)) {
-      return null;
-    }
-
-    parsed.username = "";
-    parsed.password = "";
-    parsed.search = "";
-    parsed.hash = "";
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
-function getSafeJinaReaderUrl(url: string): string | null {
-  const safe = sanitizeReaderUrl(url);
-  return safe ? `https://r.jina.ai/${encodeURIComponent(safe)}` : null;
-}
-
 /**
  * 全文向量纳入的正文上限（字符）。
  * 远程 BGE-M3 有 8192 token 窗口，但一条记录动辄上万字，截断后仍能覆盖
@@ -1069,78 +1008,27 @@ function buildEmbeddingText(
   return parts.length > 0 ? parts.join("\n") : title;
 }
 
-/** 第三方 reader（Jina）提取的结果 */
+/** 本地提取结果 */
 interface ReaderExtraction {
   markdown: string;
   title?: string;
   summary?: string;
 }
 
-/** reader 调用结果：content 为 null 时通过 error 携带具体失败原因 */
+/** 提取调用结果：content 为 null 时通过 error 携带具体失败原因 */
 interface ReaderOutcome {
   content: ReaderExtraction | null;
   error?: string;
 }
 
 /**
- * 通过 Jina Reader 提取页面 markdown
- */
-async function fetchWithJinaReader(
-  url: string,
-): Promise<ReaderOutcome> {
-  const readerUrl = getSafeJinaReaderUrl(url);
-  if (!readerUrl) {
-    console.warn(
-      `[indexer] Jina Reader: Skipping private or unsupported URL: ${url}`,
-    );
-    return { content: null, error: "URL 不支持第三方提取" };
-  }
-
-  console.log(`[indexer] Jina Reader: Requesting ${url}`);
-  try {
-    const jinaResponse = await fetch(readerUrl, {
-      headers: { Accept: "text/markdown" },
-      signal: AbortSignal.timeout(8000),
-    });
-
-    if (jinaResponse.status === 429) {
-      jinaLimiter.onRateLimit();
-      return { content: null, error: "Jina Reader HTTP 429（限流）" };
-    }
-    if (!jinaResponse.ok) {
-      console.warn(
-        `[indexer] Jina Reader: HTTP ${jinaResponse.status} for ${url}`,
-      );
-      return {
-        content: null,
-        error: `Jina Reader HTTP ${jinaResponse.status}`,
-      };
-    }
-
-    jinaLimiter.onSuccess();
-    const markdown = await jinaResponse.text();
-    if (markdown.trim().length === 0) {
-      return { content: null, error: "Jina Reader 返回内容为空" };
-    }
-    const { title, summary } = extractFromMarkdown(markdown, "");
-    console.log(`[indexer] Jina Reader: success for ${url}`);
-    return { content: { markdown, title, summary } };
-  } catch (e) {
-    console.warn(`[indexer] Jina Reader: failed for ${url}:`, e);
-    return {
-      content: null,
-      error: `Jina Reader 请求失败: ${e instanceof Error ? e.message : String(e)}`,
-    };
-  }
-}
-
-/**
- * 通过本地 WASM 转换器（@xberg-io/html-to-markdown-wasm）提取页面 markdown。
+ * 通过本地 WASM 提取器（webxtract-blood）提取页面 markdown。
  * 完全在设备端运行，无第三方请求；复用策略 2 已抓取的原始 HTML，不重复请求。
  * 适用场景：Readability 失效的非文章页（文档站/参考页/仪表盘），
- * Rust 核心引擎 + preprocessing 去样板，对畸形 HTML 鲁棒。
+ * 纯 WASM 可读性打分 + 正文清理，对畸形 HTML 鲁棒。
  */
 async function extractWithLocalWasm(
+  url: string,
   htmlPromise: Promise<string | null>,
 ): Promise<ReaderOutcome> {
   const html = await htmlPromise;
@@ -1150,9 +1038,9 @@ async function extractWithLocalWasm(
 
   try {
     const { markdown, title: metaTitle, description } =
-      await convertHtmlToMarkdown(html);
-    // 转换器总会输出 YAML frontmatter（title/description），需先剥离：
-    // 否则空正文页面会因为 frontmatter 非空而绕过空结果守卫。
+      await convertHtmlToMarkdown(html, url);
+    // 适配器已关闭 frontmatter，仍先剥离以兼容未来可能的格式变化；
+    // 空正文页面不能因 frontmatter 非空而绕过空结果守卫。
     const { body, title: frontTitle } = stripYamlFrontmatter(markdown);
     if (!body.trim()) {
       return { content: null, error: "WASM 转换结果为空" };
@@ -1186,7 +1074,7 @@ export async function fetchPageContent(
   settings: Settings,
 ): Promise<{
   content: { markdown: string; title?: string; summary?: string } | null;
-  /** 所选第三方 reader 的失败原因（content 非空时也可能存在，仅用于诊断） */
+  /** 本地 WASM 提取的失败原因（content 非空时也可能存在，仅用于诊断） */
   readerError?: string;
 }> {
   try {
@@ -1248,7 +1136,7 @@ export async function fetchPageContent(
       }
     }
 
-    // 策略 2、3 并行执行：本地 Fetch + 用户选择的 reader（Jina / 本地 WASM）
+    // 策略 2：本地 Fetch + Readability；不足时再用 webxtract-blood 提取
     // 原始 HTML 只抓一次，由 Readability 路径与本地 WASM 转换路径共享
     const htmlPromise = (async (): Promise<string | null> => {
       try {
@@ -1312,23 +1200,16 @@ export async function fetchPageContent(
       return null;
     })();
 
-    // 仅调用设置中选择的 reader 后端，各后端互不兜底
-    // （本地+该后端均失败时，页面大概率已无法访问，回退另一服务无意义）
-    // wasm 后端是 CPU 密集型本机转换，不提前启动：等本地结果确定不足时才执行，
-    // 避免 Readability 已高质量时白跑一次 4.5MB wasm 初始化 + 转换。
-    const remoteReaderPromise =
-      settings.readerBackend === "jina" ? fetchWithJinaReader(url) : null;
-
+    // webxtract-blood 是 CPU 密集型本机转换，不提前启动：等本地结果确定不足时才执行，
+    // 避免 Readability 已高质量时白跑一次 wasm 初始化 + 转换。
     // 先等本地结果；高质量则直接返回
     const localResult = await localPromise;
     if (localResult && localResult.isHighQuality) {
       return { content: localResult.content };
     }
 
-    // 本地不足或失败时，使用所选的 reader（wasm 后端亦为本地，复用已抓取的 HTML，此处才启动）
-    const readerPromise =
-      remoteReaderPromise ?? extractWithLocalWasm(htmlPromise);
-    const readerOutcome = await readerPromise;
+    // 本地不足或失败时，用 webxtract-blood 提取（复用已抓取的 HTML，此处才启动）
+    const readerOutcome = await extractWithLocalWasm(url, htmlPromise);
     if (readerOutcome.content) {
       return { content: readerOutcome.content };
     }
@@ -1461,8 +1342,7 @@ async function processQueue(): Promise<void> {
       CONTENT_FETCH_CONCURRENCY,
       async (job) => {
         try {
-          // 每个 job 重新读取设置：用户在索引运行中切换 reader 后端
-          // （如 Jina 限流后切到本地 WASM）能立即生效，无需重启 SW
+          // 每个 job 重新读取设置：索引运行中变更的配置能立即生效，无需重启 SW
           const jobSettings = await getSettings();
           const { content, readerError } = await fetchPageContent(
             job.url,

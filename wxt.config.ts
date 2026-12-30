@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 // WASM 资产（package exports 未导出 .wasm）由构建钩子复制到 public/，
 // 运行时通过 browser.runtime.getURL 加载：
-// - @xberg-io/html-to-markdown-wasm: 本地 HTML→Markdown 转换器（readerBackend = "wasm"）
+// - webxtract-blood: 本地 HTML 文章提取器（markdown/text/html，离线提取）
 import { copyFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -11,11 +11,11 @@ const WASM_ASSETS: Array<{ source: string; fileName: string }> = [
   {
     source: fileURLToPath(
       new URL(
-        "./node_modules/@xberg-io/html-to-markdown-wasm/pkg/web/html_to_markdown_wasm_bg.wasm",
+        "./node_modules/webxtract-blood/dist/webxtract.wasm",
         import.meta.url,
       ),
     ),
-    fileName: "html_to_markdown_wasm_bg.wasm",
+    fileName: "webxtract.wasm",
   },
 ];
 
@@ -35,13 +35,13 @@ export default defineConfig({
     },
   },
   // 阻止 Vite 把 .wasm 内联成 base64 塞进 background.js：
-  // @xberg-io/html-to-markdown-wasm 用
+  // webxtract-blood 等 wasm 包用
   // `new URL('*.wasm', import.meta.url)` 定位 wasm，Vite 的
   // vite:asset-import-meta-url 插件会把它当资源字面量烘进产物：
   // - 给 new URL 打上 /* @vite-ignore */（该插件显式跳过这种写法）
   // - assetsInlineLimit: 0 作为第二道防护（小资源也不再转 base64）
   // 否则 wasm 被转成 base64 会让 background.js 异常膨胀，
-  // 而运行时真正加载的是 public/ 下经 browser.runtime.getURL 取到的那份。
+  // 而运行时真正加载的是 public/ 下经扩展 URL 取到的那份。
   vite: () => ({
     build: { assetsInlineLimit: 0 },
     plugins: [
@@ -77,7 +77,6 @@ export default defineConfig({
       "offscreen",
     ],
     host_permissions: [
-      "https://r.jina.ai/*",
       "https://x.com/*",
       "https://twitter.com/*",
       "https://api.x.com/*",
@@ -89,7 +88,7 @@ export default defineConfig({
       // TypeSafe Jev 评估 API（无 CORS 头，必须走 host permission）
       "https://api.typesafe.ai/*",
     ],
-    // 本地 HTML→Markdown 转换（@xberg-io/html-to-markdown-wasm）需要 WASM 实例化：
+    // 本地 HTML 提取（webxtract-blood）需要 WASM 实例化：
     // MV3 默认 CSP (script-src 'self') 禁止 wasm-eval，需显式放开。
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",

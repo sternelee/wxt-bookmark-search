@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Flow Search** is a Manifest V3 browser extension for AI-powered bookmark search. Trigger: type `bi <keyword>` in the omnibox. Supports keyword, vector (semantic), and hybrid search modes. Also indexes GitHub starred repos, Twitter/X bookmarks, and browser history, with bookmark Q&A (RAG), link health checking, duplicate detection, and AI auto-categorization.
 
-Stack: WXT framework, TypeScript, Solid.js (popup/options/search UI), Dexie.js (IndexedDB), **Orama** (in-memory hybrid search engine), OpenAI-compatible APIs for embeddings + LLM (default base: `https://api.openai.com`, default model: `gpt-4o-mini`; SiliconFlow BGE-M3 / DeepSeek-V3 supported via `baseURL`), `@mozilla/readability` + `turndown` (local content extraction), Jina AI Reader (fallback), Octokit (GitHub API).
+Stack: WXT framework, TypeScript, Solid.js (popup/options/search UI), Dexie.js (IndexedDB), **Orama** (in-memory hybrid search engine), OpenAI-compatible APIs for embeddings + LLM (default base: `https://api.openai.com`, default model: `gpt-4o-mini`; SiliconFlow BGE-M3 / DeepSeek-V3 supported via `baseURL`), `@mozilla/readability` + `turndown` + `webxtract-blood` (local content extraction), Octokit (GitHub API).
 
 **Browsers:** Chrome (primary) and Firefox (MV3 via `--mv3` flag). WXT handles cross-browser manifest differences automatically.
 
@@ -108,7 +108,7 @@ Broadcast (background → all listeners): `LINK_CHECK_PROGRESS`
 
 **Hybrid/vector/keyword search:** all go through `search-engine.ts`. Vector and hybrid require an embedding (uses LRU cache, then API). Keyword falls back when no API key. Orama handles fuzzy tolerance (`tolerance: 1`).
 
-**Indexing pipeline:** bookmark URL → content extraction (Active Tab → Local Readability + Turndown → reader backend from `settings.readerBackend`: local WASM (default) / Jina, no cross-backend fallback) → `ai-providers` LLM (summary + tags) → `embedding.ts` (vector via batch API) → Dexie write → `upsertSearchEngine` → `scheduleSaveSearchEngine`.
+**Indexing pipeline:** bookmark URL → content extraction (Active Tab → Local Readability + Turndown → fetch page + `webxtract-blood` local WASM extraction) → `ai-providers` LLM (summary + tags) → `embedding.ts` (vector via batch API) → Dexie write → `upsertSearchEngine` → `scheduleSaveSearchEngine`.
 
 **GitHub README re-indexing:** `initIndexer` checks `settings.githubReadmeVersion` against the target version constant. On mismatch, GitHub-sourced bookmarks are re-enqueued for enrichment via `extractReadmeSemanticContent` (markdown → semantically-meaningful text).
 
@@ -138,7 +138,7 @@ Broadcast (background → all listeners): `LINK_CHECK_PROGRESS`
 
 **AI provider abstraction:** `ai-providers/llm-base.ts` holds the current provider singleton; `autoCreateLLMProvider(settings)` picks based on `settings.aiProvider`. Chrome AI is deprecated (`detect.ts` always returns unavailable). Current sole live provider: remote OpenAI-compatible (`llm-remote.ts`).
 
-**Content extraction order:** Active Tab (fastest, uses Readability on live DOM) → Local Readability + Turndown on fetched HTML → the reader backend chosen in settings: local WASM conversion (`@xberg-io/html-to-markdown-wasm`, default, zero third-party requests) or Jina Reader (`https://r.jina.ai/*` host permission). Each backend is used alone — there is no automatic fallback to another one.
+**Content extraction order:** Active Tab (fastest, uses Readability on live DOM) → Local Readability + Turndown on fetched HTML → fetch page + `webxtract-blood` local WASM extraction (zero third-party requests).
 
 **Early-exit pagination:** GitHub Stars sync exits when all URLs already indexed to avoid unnecessary pagination.
 
@@ -212,7 +212,6 @@ WXT handles most manifest differences automatically. Code-level considerations:
 ## API Dependencies
 
 - **OpenAI-compatible API Key** (set as `openaiApiKey`) — required for embeddings and LLM. Configure `baseURL` to point at SiliconFlow (`https://api.siliconflow.cn`), OpenAI, or any compatible endpoint. Default model: `gpt-4o-mini`; embedding default depends on the provider.
-- **Jina AI Reader** (`https://r.jina.ai/*`) — free, no key needed; fallback for content extraction.
 - **GitHub PAT** — optional, for syncing starred repos and Gist bookmark sync.
 - **Twitter/X cookies** — optional, auto-extracted via `browser.cookies` API (requires `cookies` permission + `https://x.com/*` host_permissions), with manual fallback for `ct0` + `authToken`.
 - **Google Drive / Dropbox access tokens** — optional, for `cloud-sync` (full BookmarkRecord + Orama vector index sync). Manual paste; never auto-refreshed. Google Drive scope: `drive.file`.
@@ -220,6 +219,6 @@ WXT handles most manifest differences automatically. Code-level considerations:
 ## Manifest (`wxt.config.ts`)
 
 - `permissions`: `storage`, `tabs`, `bookmarks`, `cookies`, `history`, `alarms`, `notifications`, `offscreen`
-- `host_permissions`: `https://r.jina.ai/*`, `https://x.com/*`, `https://twitter.com/*`, `https://api.x.com/*`, `https://www.googleapis.com/*`, `https://content.googleapis.com/*`, `https://api.dropboxapi.com/*`, `https://content.dropboxapi.com/*`
+- `host_permissions`: `https://x.com/*`, `https://twitter.com/*`, `https://api.x.com/*`, `https://www.googleapis.com/*`, `https://content.googleapis.com/*`, `https://api.dropboxapi.com/*`, `https://content.dropboxapi.com/*`
 - `omnibox.keyword`: `bi`
 - Optional `trial_tokens` via `CHROME_AI_TRIAL_TOKEN` env (Chrome AI deprecated but token still wired for future re-enable)

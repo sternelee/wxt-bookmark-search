@@ -37,7 +37,6 @@ Built with **WXT + TypeScript + Solid.js + Tailwind CSS + shadcn-solid**.
 ### Sync & Privacy
 
 - **Multi-provider sync** — GitHub Gist, WebDAV, Google Drive, Dropbox, or generic blob storage; union merge with deletion tracking
-- **Local embedding option** — WASM embedding backend for fully offline indexing
 - **Privacy-first** — all data stored locally in IndexedDB
 - **i18n** — zh-CN, en, ja, ko
 
@@ -85,7 +84,6 @@ src/
   search-engine.ts      — Orama wrapper: keyword / vector / hybrid search, frequency boost
   search.ts             — legacy keyword search + Levenshtein fuzzy reranking
   embedding.ts          — SiliconFlow BGE-M3 client: LRU cache, AbortSignal, batch API
-  embedding-local.ts    — WASM local embedding backend
   embedding-space.ts    — guards the vector space across backend switches
   indexer.ts            — background indexing queue, rate limiting, enrichment recovery
   sync-control.ts       — AbortController registry for GitHub / X / history syncs
@@ -122,7 +120,7 @@ entrypoints/
   board/                — bookmark wall 书签墙
   graph/                — tag cloud explorer (TagCloud, BookmarkPanel)
   wiki/                 — Code Wiki (CodeMap, SymbolPanel, WikiTree, CodeQA)
-  offscreen/            — offscreen document for local embedding work
+  offscreen/            — offscreen document for parser worker work
 ```
 
 ### UI conventions
@@ -143,7 +141,7 @@ entrypoints/
 - **Search engine**: Orama (full-text + vector + hybrid)
 - **Embedding**: SiliconFlow BGE-M3 (1024 dimensions)
 - **LLM**: SiliconFlow DeepSeek-V3 (summaries and tags)
-- **Content Extraction**: active tab → `@mozilla/readability` → selected reader backend (local WASM default / Jina), no cross-backend fallback
+- **Content Extraction**: active tab → `@mozilla/readability` → fetch page + `webxtract-blood` (local WASM)
 
 ## Commands
 
@@ -165,14 +163,13 @@ before finishing a change.
 ## API Requirements
 
 - **SiliconFlow API Key**: Required for semantic search and LLM enhancement (remote embedding backend)
-- **Jina AI Reader**: Free, no API key needed (optional remote content extraction backend; the default backend is local WASM conversion)
 - **GitHub PAT**: Optional, for syncing starred repos and Gist sync
 - **Twitter/X Cookies**: Optional, auto-extracted from the browser (bookmarks sync)
 
 ## Cost Estimation
 
 For ~3000 bookmarks:
-- BGE-M3 embedding: ~$0.01 (via SiliconFlow), or $0 with the local WASM backend
+- BGE-M3 embedding: ~$0.01 (via SiliconFlow)
 - DeepSeek-V3 LLM summaries: ~$0.02-0.05 (optional)
 - Storage: ~15MB IndexedDB (1024-dim vectors)
 

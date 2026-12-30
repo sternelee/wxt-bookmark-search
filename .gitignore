@@ -29,8 +29,8 @@ web-ext.config.ts
 
 chrome-mv3
 
-# @xberg-io/html-to-markdown-wasm — same build hook
-public/html_to_markdown_wasm_bg.wasm
+# webxtract-blood wasm — copied to public/ by wxt build hook (wxt.config.ts)
+public/webxtract.wasm
 .pi
 .rpi
 .pi-subagents

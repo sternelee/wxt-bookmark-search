@@ -66,7 +66,7 @@ export default {
     allBookmarks: "All Bookmarks",
     indexing: "⚡ Indexing in progress...",
     searchHint: "Type bi <keyword> in the address bar to search bookmarks",
-    poweredBy: "Powered by OpenAI & Jina AI",
+    poweredBy: "Powered by OpenAI",
   },
 
   options: {
@@ -99,11 +99,6 @@ export default {
       enableLLM: "Enable LLM Content Enrichment",
       enableLLMHint:
         "Use LLM to generate summaries and tags, improving search quality",
-      readerBackend: "Content Extraction Service",
-      readerBackendJina: "Jina Reader",
-      readerBackendWasm: "Local WASM conversion (zero third-party requests)",
-      readerBackendHint:
-        "Extraction method used when local extraction fails; the default Local WASM keeps everything offline (Rust-core engine converts on your device, no third-party requests or rate limits), or switch to Jina Reader. If the selected method also cannot fetch the page, it is likely no longer accessible — there is no automatic fallback to another service.",
       advanced: "Advanced Settings",
       apiKeyRequired: "Please enter API Key",
       saved: "✓ Settings saved",

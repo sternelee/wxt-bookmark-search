@@ -14,7 +14,6 @@ import type {
   WikiDoc,
   CodeEmbedding,
 } from "./types";
-import { normalizeReaderBackend } from "./types";
 
 const SETTINGS_KEY = "settings";
 
@@ -443,7 +442,6 @@ const defaultSettings: Settings = {
   embeddingModel: "text-embedding-3-small", // 默认 embedding 模型
   llmModel: "gpt-4o-mini", // 默认 LLM 模型
   embedContentMode: "summary", // 默认只用标题+摘要+标签；可切 fulltext 纳入正文
-  readerBackend: "wasm", // 默认本地 WASM 转换（完全离线）；可选 jina
   // Per-service overrides: undefined = fall back to shared openaiApiKey/baseURL
   embedApiKey: undefined,
   embedBaseURL: undefined,
@@ -493,19 +491,15 @@ let legacySettingsPersisted = false;
 export async function getSettings(): Promise<Settings> {
   const result = await browser.storage.local.get(SETTINGS_KEY);
   const settings = { ...defaultSettings, ...(result[SETTINGS_KEY] as Settings) };
-  // 读取时迁移：已移除的 reader 后端（markdown.new / 自建 Cloudflare）旧值及未知值
-  // 经共享归一化函数回落到本地 WASM（单一定义源 src/types.ts），
-  // 同时清除已移除的自建服务配置字段。检测到旧值时立即写回，确保旧凭据从 storage 中真正清除
-  const legacyBackend = settings.readerBackend as string | undefined;
+  // 读取时迁移：清理已移除的 reader 配置（readerBackend / markdown.new / Cloudflare）。
+  // 检测到旧字段时立即写回，确保旧值从 storage 中真正清除
   const stale = settings as Record<string, unknown>;
   const hasStaleFields =
-    "cloudflareReaderUrl" in stale || "cloudflareReaderToken" in stale;
-  const normalizedBackend = normalizeReaderBackend(legacyBackend);
-  const backendChanged = legacyBackend !== normalizedBackend;
-  if (backendChanged || hasStaleFields) {
-    if (backendChanged) {
-      settings.readerBackend = normalizedBackend;
-    }
+    "readerBackend" in stale ||
+    "cloudflareReaderUrl" in stale ||
+    "cloudflareReaderToken" in stale;
+  if (hasStaleFields) {
+    delete stale.readerBackend;
     delete stale.cloudflareReaderUrl;
     delete stale.cloudflareReaderToken;
     if (!legacySettingsPersisted) {

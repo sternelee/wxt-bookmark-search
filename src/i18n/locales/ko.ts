@@ -66,7 +66,7 @@ export default {
     allBookmarks: "모든 북마크",
     indexing: "⚡ 색인 동기화 중...",
     searchHint: "주소창에 bi <키워드>를 입력하여 북마크 검색",
-    poweredBy: "Powered by OpenAI & Jina AI",
+    poweredBy: "Powered by OpenAI",
   },
 
   options: {
@@ -96,11 +96,6 @@ export default {
       llmModelHint: "기본값: gpt-4o-mini (요약 및 태그 생성용)",
       enableLLM: "LLM 콘텐츠 강화 활성화",
       enableLLMHint: "LLM을 사용하여 요약과 태그를 생성하고 검색 품질 향상",
-      readerBackend: "콘텐츠 추출 방식",
-      readerBackendJina: "Jina Reader",
-      readerBackendWasm: "로컬 WASM 변환 (서드파티 요청 없음)",
-      readerBackendHint:
-        "로컬 추출이 실패할 때 사용할 추출 방식입니다. 기본 '로컬 WASM'은 완전 오프라인(Rust 코어 엔진이 기기 내에서 변환, 서드파티 요청·rate limit 없음)이며 Jina Reader로 전환할 수도 있습니다. 선택한 방식으로도 가져올 수 없다면 페이지에 더 이상 접근할 수 없는 경우가 대부분이므로, 다른 서비스로 자동 폴백하지 않습니다.",
       advanced: "고급 설정",
       apiKeyRequired: "API 키를 입력하세요",
       saved: "✓ 설정이 저장되었습니다",

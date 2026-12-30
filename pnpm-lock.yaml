@@ -17,9 +17,6 @@ importers:
       '@orama/orama':
         specifier: ^3.1.18
         version: 3.1.18
-      '@xberg-io/html-to-markdown-wasm':
-        specifier: ^3.18.6
-        version: 3.18.6
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -50,6 +47,9 @@ importers:
       turndown:
         specifier: ^7.2.4
         version: 7.2.4
+      webxtract-blood:
+        specifier: ^0.1.1
+        version: 0.1.1
     devDependencies:
       '@types/mozilla-readability':
         specifier: ^0.2.1
@@ -776,10 +776,6 @@ packages:
 
   '@wxt-dev/storage@1.2.8':
     resolution: {integrity: sha512-GWCFKgF5+d7eslOxUDFC70ypA9njupmJb1nQM8uZoX0J3sWT2BO5xJLzb1sYahWAfID9p2BMtnUBN1lkWxPsbQ==}
-
-  '@xberg-io/html-to-markdown-wasm@3.18.6':
-    resolution: {integrity: sha512-BBCiCaJTrR1db0P6w/tu1ZiEnLMvlkH9tWQzKj8pGqWtqwoEpC5FVeG57tX2bREg1rwv9NyThXT4M6t7MSQveQ==}
-    engines: {node: '>= 22'}
 
   acorn@8.16.0:
     resolution: {integrity: sha512-UVJyE9MttOsBQIDKw1skb9nAwQuR5wuGD3+82K6JgJlm/Y+KI92oNsMNGZCYdDsVtRHSak0pcV5Dno5+4jh9sw==}
@@ -2417,6 +2413,10 @@ packages:
   webpack-virtual-modules@0.6.2:
     resolution: {integrity: sha512-66/V2i5hQanC51vBQKPH4aI8NMAcBW59FVBs+rC7eGHupMyfn34q7rZIE+ETlJ+XTevqfUhVVBgSUNSW2flEUQ==}
 
+  webxtract-blood@0.1.1:
+    resolution: {integrity: sha512-u0runxvc7INWqTUPHuCpKjvBhJcgpLwOppavdtn498O3zmjlSFOYdCQ8/l+MEuCvRphtpI41OI3GPFka1dCA5Q==}
+    engines: {node: '>=18'}
+
   when-exit@2.1.5:
     resolution: {integrity: sha512-VGkKJ564kzt6Ms1dbgPP/yuIoQCrsFAnRbptpC5wOEsDaNsbCB2bnfnaA8i/vRs5tjUSEOtIuvl9/MyVsvQZCg==}
 
@@ -3182,8 +3182,6 @@ snapshots:
       '@wxt-dev/browser': 0.1.38
       async-mutex: 0.5.0
       dequal: 2.0.3
-
-  '@xberg-io/html-to-markdown-wasm@3.18.6': {}
 
   acorn@8.16.0: {}
 
@@ -4768,6 +4766,8 @@ snapshots:
       - supports-color
 
   webpack-virtual-modules@0.6.2: {}
+
+  webxtract-blood@0.1.1: {}
 
   when-exit@2.1.5: {}
 

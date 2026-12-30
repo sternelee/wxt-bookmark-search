@@ -94,18 +94,6 @@ export interface SearchResult {
 export type SearchMode = "keyword" | "vector" | "hybrid";
 
 /**
- * 页面内容提取后端（readerBackend 的取值域）。
- * 单一定义源：Settings 字段、设置页选项表、索引器分发链均引用此类型。
- * "wasm" = 本地 WASM 转换（默认，完全离线，零第三方请求）；"jina" = Jina Reader（第三方共享限流）。
- */
-export type ReaderBackend = "jina" | "wasm";
-
-/** 归一化 reader 后端值：合法值原样返回，旧值（markdown/cloudflare）与未知值回落 wasm（单一定义源） */
-export function normalizeReaderBackend(value: unknown): ReaderBackend {
-  return value === "jina" || value === "wasm" ? value : "wasm";
-}
-
-/**
  * 向量化内容范围（embedContentMode 的取值域）。
  *
  * - "summary" = 只用标题 + 摘要 + 标签 + 域名构造向量（默认，与原行为一致）
@@ -208,13 +196,6 @@ export interface Settings {
    * 后续 schema / 指纹 / 维度校验都复用，避免未知模型一律回落 1024 导致误判。
    */
   embedModelDims?: Record<string, number>;
-
-  /**
-   * 页面内容提取后端：
-   * - "wasm" = 本地 WASM 转换 (@xberg-io/html-to-markdown-wasm，默认，完全离线，零第三方请求)
-   * - "jina" = Jina Reader (第三方共享限流)
-   */
-  readerBackend?: ReaderBackend;
 
   // Per-service overrides (optional) — 为 LLM 和 Embedding 分别配置不同服务
   /** Embedding 服务的独立 API Key（覆盖 openaiApiKey） */

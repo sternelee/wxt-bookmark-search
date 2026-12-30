@@ -1,3 +1,5 @@
 allowBuilds:
   esbuild: false
   spawn-sync: false
+minimumReleaseAgeExclude:
+  - webxtract-blood@0.1.1

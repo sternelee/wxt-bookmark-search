@@ -28,7 +28,7 @@ Flow Search indexes browser bookmarks with AI-generated summaries, tags, and emb
 ### Data Flows
 
 1. **Omnibox search:** query → `getQueryEmbedding()` (cached) → `searchHybrid()` in Orama engine → frequency-boosted results → omnibox suggestions with XML-escaped descriptions
-2. **Indexing:** bookmark URL → content extraction (active tab → `@mozilla/readability` → Jina Reader fallback) → `llm.ts` (DeepSeek-V3 summaries/tags) → `embedding.ts` (SiliconFlow BGE-M3 batch API) → Dexie IndexedDB + Orama search engine
+2. **Indexing:** bookmark URL → content extraction (active tab → `@mozilla/readability` → fetch + `webxtract-blood` local WASM extraction) → `llm.ts` (DeepSeek-V3 summaries/tags) → `embedding.ts` (SiliconFlow BGE-M3 batch API) → Dexie IndexedDB + Orama search engine
 3. **Bookmark wall (书签墙):** Same pipeline as omnibox, surfaced in `entrypoints/board/` — masonry card wall (bookmark/GitHub/Twitter), source filter, top-24 hot tags, RAG Q&A
 4. **RAG Q&A:** `rag.ts` → vector search via `searchVector()` → assemble context (max 6000 chars) → LLM completion with citations
 5. **Tag cloud explorer:** `tag-cloud.ts` builds hierarchical tag clouds with co-occurrence drill-down; rendered in `entrypoints/graph/`
@@ -222,14 +222,13 @@ pnpm compile   # Must pass
 - **Omnibox XML escaping** — always use `escapeXml()` from `highlight.ts` before inserting strings into suggestion descriptions. Only valid tags: `<match>`, `<dim>`, `<url>`
 - **Message passing** — return `true` from `onMessage` listener to keep channel open for async responses
 - **Firefox MV3** uses `background.scripts` instead of `service_worker`; WXT handles manifest generation per target
-- **Content extraction order:** Active Tab (fastest) → Local Readability (`@mozilla/readability`) → the reader backend selected by `settings.readerBackend`: local WASM (`@xberg-io/html-to-markdown-wasm`, default, fully offline) / Jina Reader (`https://r.jina.ai/*`). Backends do not fall back to each other — if the selected one also fails, the page is likely unreachable.
+- **Content extraction order:** Active Tab (fastest) → Local Readability (`@mozilla/readability`) → fetch page + `webxtract-blood` local WASM extraction (fully offline).
 
 ---
 
 ## API Dependencies
 
 - **SiliconFlow API Key** — required for BGE-M3 embeddings and DeepSeek-V3 summaries/tags (configured in options page)
-- **Jina AI Reader** (`https://r.jina.ai/*`) — free, no key; used for content extraction fallback
 - **GitHub PAT** — optional, for syncing starred repos and Gist sync
 - **Twitter/X cookies** — optional, auto-extracted via `browser.cookies` API; manual fallback also supported
 

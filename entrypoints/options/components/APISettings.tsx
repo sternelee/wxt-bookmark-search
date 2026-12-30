@@ -14,21 +14,9 @@ import { testApiKey } from "../../../src/embedding";
 import { testLlmModel } from "../../../src/llm";
 import { isEmbedConfigChanged, resolveEmbedConfig } from "../../../src/service-config";
 import { getKnownRemoteVectorDim } from "../../../src/embedding-space";
-import type { ReaderBackend } from "../../../src/types";
-import { normalizeReaderBackend } from "../../../src/types";
 import type { EmbedContentMode } from "../../../src/types";
 import { normalizeEmbedContentMode } from "../../../src/types";
-import type { I18nKey } from "../../../src/i18n";
 import { useI18n } from "../../../src/i18n";
-
-/** readerBackend 选项表：新增后端只需改这一处 + i18n 键 */
-const READER_BACKEND_OPTIONS: ReadonlyArray<{
-  value: ReaderBackend;
-  labelKey: I18nKey;
-}> = [
-  { value: "wasm", labelKey: "options.api.readerBackendWasm" },
-  { value: "jina", labelKey: "options.api.readerBackendJina" },
-];
 
 export default function APISettings() {
   const { t } = useI18n();
@@ -40,7 +28,6 @@ export default function APISettings() {
   const [aiProvider, setAIProvider] = createSignal<"remote" | "disabled">("remote");
   const [embedContentMode, setEmbedContentMode] =
     createSignal<EmbedContentMode>("summary");
-  const [readerBackend, setReaderBackend] = createSignal<ReaderBackend>("wasm");
   const [embeddingTested, setEmbeddingTested] = createSignal(false);
   const [showAdvanced, setShowAdvanced] = createSignal(false);
   // Per-service override: LLM / Embedding 可指向不同服务。默认收起隐藏。
@@ -69,7 +56,6 @@ export default function APISettings() {
       provider === "disabled" ? "disabled" : "remote",
     );
     setEmbedContentMode(normalizeEmbedContentMode(settings.embedContentMode));
-    setReaderBackend(normalizeReaderBackend(settings.readerBackend));
     // Per-service override 初始化
     setEmbedApiKey(settings.embedApiKey || "");
     setEmbedBaseURL(settings.embedBaseURL || "");
@@ -120,7 +106,6 @@ export default function APISettings() {
         baseURL: baseURL() || undefined,
         embeddingModel: embeddingModel() || undefined,
         embedContentMode: embedContentMode(),
-        readerBackend: readerBackend(),
         llmModel: llmModel() || undefined,
         enableLLMEnrichment: enableLLMEnrichment(),
         aiProvider: aiProvider(),
@@ -298,26 +283,6 @@ export default function APISettings() {
           </select>
           <p class="text-xs text-muted-foreground mt-1">
             {t("options.api.embedContentModeHint")}
-          </p>
-        </div>
-
-        <div class="mb-4">
-          <label class="text-sm font-medium block mb-1">
-            {t("options.api.readerBackend")}
-          </label>
-          <select
-            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            value={readerBackend()}
-            onChange={(e) =>
-              setReaderBackend(normalizeReaderBackend(e.currentTarget.value))
-            }
-          >
-            {READER_BACKEND_OPTIONS.map((option) => (
-              <option value={option.value}>{t(option.labelKey)}</option>
-            ))}
-          </select>
-          <p class="text-xs text-muted-foreground mt-1">
-            {t("options.api.readerBackendHint")}
           </p>
         </div>
 

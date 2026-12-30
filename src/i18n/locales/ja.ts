@@ -66,7 +66,7 @@ export default {
     allBookmarks: "すべてのブックマーク",
     indexing: "⚡ インデックス構築中...",
     searchHint: "アドレスバーに bi <キーワード> と入力してブックマークを検索",
-    poweredBy: "Powered by OpenAI & Jina AI",
+    poweredBy: "Powered by OpenAI",
   },
 
   options: {
@@ -98,11 +98,6 @@ export default {
       llmModelHint: "デフォルト: gpt-4o-mini (要約とタグ生成用)",
       enableLLM: "LLM コンテンツ強化を有効化",
       enableLLMHint: "LLM を使用して要約とタグを生成し、検索品質を向上",
-      readerBackend: "コンテンツ抽出方法",
-      readerBackendJina: "Jina Reader",
-      readerBackendWasm: "ローカル WASM 変換（サードパーティリクエストなし）",
-      readerBackendHint:
-        "ローカル抽出が失敗した場合に使用する抽出方法。デフォルトの「ローカル WASM」は完全オフライン（Rust コアエンジンが端末内で変換、サードパーティリクエスト・レート制限なし）で、Jina Reader に切り替えることもできます。この方法でも取得できない場合は、ページへのアクセスができない可能性が高いため、他のサービスへの自動フォールバックは行いません。",
       advanced: "詳細設定",
       apiKeyRequired: "API キーを入力してください",
       saved: "✓ 設定を保存しました",
