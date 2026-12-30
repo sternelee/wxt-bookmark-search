@@ -221,7 +221,7 @@ pnpm compile   # Must pass
 - **`browser.*` APIs only** — never `chrome.*` (WXT polyfills Chrome to Promise-based API)
 - **Omnibox XML escaping** — always use `escapeXml()` from `highlight.ts` before inserting strings into suggestion descriptions. Only valid tags: `<match>`, `<dim>`, `<url>`
 - **Message passing** — return `true` from `onMessage` listener to keep channel open for async responses
-- **Firefox MV3** uses `background.scripts` instead of `service_worker`; WXT handles manifest generation per target
+- **Firefox MV3** uses `background.scripts` instead of `service_worker`; WXT handles manifest generation per target. Chrome-only `offscreen` permission/entrypoint is omitted from Firefox builds (Code Wiki falls back to in-SW parsing); `unlimitedStorage` is enabled for large vector indexes
 - **Content extraction order:** Active Tab (fastest) → Local Readability (`@mozilla/readability`) → fetch page + `webxtract-blood` local WASM extraction (fully offline).
 
 ---

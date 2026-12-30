@@ -56,6 +56,8 @@ Then in Chrome:
 
 For Firefox use `pnpm build:firefox` and load `.output/firefox-mv3/` from `about:debugging`.
 
+Firefox builds omit the Chrome-only `offscreen` permission/entrypoint (Code Wiki parser falls back to in-service-worker parsing) and add `unlimitedStorage` so large vector indexes are not blocked by storage quotas. X/Twitter bookmark sync relies on cookies from `x.com`/`twitter.com`; Firefox container tabs are supported via cookie fallback.
+
 ## Configuration
 
 1. Click the extension icon → **Settings**

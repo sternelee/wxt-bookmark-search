@@ -218,7 +218,7 @@ WXT handles most manifest differences automatically. Code-level considerations:
 
 ## Manifest (`wxt.config.ts`)
 
-- `permissions`: `storage`, `tabs`, `bookmarks`, `cookies`, `history`, `alarms`, `notifications`, `offscreen`
+- `permissions`: `storage`, `tabs`, `bookmarks`, `cookies`, `history`, `alarms`, `notifications`, `unlimitedStorage`, plus `offscreen` on Chrome only (omitted on Firefox; Code Wiki falls back to in-SW parsing)
 - `host_permissions`: `https://x.com/*`, `https://twitter.com/*`, `https://api.x.com/*`, `https://www.googleapis.com/*`, `https://content.googleapis.com/*`, `https://api.dropboxapi.com/*`, `https://content.dropboxapi.com/*`
 - `omnibox.keyword`: `bi`
 - Optional `trial_tokens` via `CHROME_AI_TRIAL_TOKEN` env (Chrome AI deprecated but token still wired for future re-enable)

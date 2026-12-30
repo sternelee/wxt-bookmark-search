@@ -55,6 +55,14 @@ function normalizeBookmarkRootLabel(value: string): string {
   return value.toLowerCase().replace(/[\s_\-()（）]/g, "");
 }
 
+/** 路径中表示浏览器内置根的角色 token 前缀 */
+export const ROOT_ROLE_TOKEN_PREFIX = "@";
+
+/** 把根角色转成稳定 token（Chrome/Firefox 同义根得到同一个 token） */
+export function rootRoleToken(role: BookmarkRootRole): string {
+  return `${ROOT_ROLE_TOKEN_PREFIX}${role}`;
+}
+
 /** Infer the semantic role of a browser bookmark root from its id or localized title. */
 export function detectBookmarkRootRole(
   input: BookmarkRootCandidate | string,
@@ -75,6 +83,17 @@ export function detectBookmarkRootRole(
   if (MOBILE_ROOT_LABELS.includes(title)) return "mobile";
 
   return undefined;
+}
+
+/** Parse an `@toolbar`-style token produced by normalizeBookmarkFolderPath. */
+export function parseRootRoleToken(
+  segment: string,
+): BookmarkRootRole | undefined {
+  if (!segment.startsWith(ROOT_ROLE_TOKEN_PREFIX)) return undefined;
+  const role = segment.slice(ROOT_ROLE_TOKEN_PREFIX.length);
+  return role === "toolbar" || role === "other" || role === "menu" || role === "mobile"
+    ? role
+    : undefined;
 }
 
 /** Pick the best writable default root for a target browser. */
@@ -105,7 +124,8 @@ export function resolveBookmarkRootFolder<T extends BookmarkRootCandidate>(
   rootChildren: T[],
   rootLabel: string,
 ): T | undefined {
-  const targetRole = detectBookmarkRootRole(rootLabel);
+  const targetRole =
+    parseRootRoleToken(rootLabel) ?? detectBookmarkRootRole(rootLabel);
   if (targetRole) {
     const directMatch = rootChildren.find(
       (item) => !item.url && detectBookmarkRootRole(item) === targetRole,
@@ -125,4 +145,22 @@ export function resolveBookmarkRootFolder<T extends BookmarkRootCandidate>(
   }
 
   return rootChildren.find((item) => !item.url && item.title === rootLabel);
+}
+
+/**
+ * 规范化书签文件夹路径，用于跨浏览器稳定的 key / 墓碑匹配：
+ * - 首段若是浏览器内置根（"书签栏" / "Bookmarks Toolbar" / "Other bookmarks" …）
+ *   → 替换为角色 token（"@toolbar" / "@other" …）
+ * - 其余段原样保留（用户自定义文件夹名不做大小写归一）
+ *
+ * 这样 Chrome 与 Firefox 的同一书签会生成相同的 key，避免跨浏览器同步重复。
+ */
+export function normalizeBookmarkFolderPath(folderPath: string[]): string[] {
+  const segments = folderPath.filter(Boolean);
+  if (segments.length === 0) return segments;
+  const role = detectBookmarkRootRole(segments[0]);
+  if (role) {
+    return [rootRoleToken(role), ...segments.slice(1)];
+  }
+  return segments;
 }

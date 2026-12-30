@@ -108,6 +108,7 @@ import {
 } from "../src/cloud-sync";
 import {
   getPreferredBookmarkRoot,
+  normalizeBookmarkFolderPath,
   resolveBookmarkRootFolder,
 } from "../src/bookmarkRoots";
 import {
@@ -1388,6 +1389,9 @@ export default defineBackground(() => {
     let currentParentId = await getDefaultWritableBookmarkParentId();
     let startIndex = 0;
 
+    // 路径首段可能是角色 token（@toolbar 等）或本地化根标题：
+    // resolveBookmarkRootFolder 同时识别两者并映射到当前浏览器的根目录
+    // （Firefox 的 Bookmarks Menu 会回退到 Other/Unfiled）。
     if (folderPath.length > 0) {
       const topLevelFolder = resolveBookmarkRootFolder(
         rootChildren,
@@ -1422,11 +1426,16 @@ export default defineBackground(() => {
 
     const existingChildren =
       await browser.bookmarks.getChildren(currentParentId);
-    const targetKey = buildBookmarkKey(node.url, node.title, folderPath);
+    const normalizedPath = normalizeBookmarkFolderPath(folderPath);
+    const targetKey = buildBookmarkKey(node.url, node.title, normalizedPath);
     const existsInTargetFolder = existingChildren.some((item) => {
       if (!item.url) return false;
       return (
-        buildBookmarkKey(item.url, item.title || "", folderPath) === targetKey
+        buildBookmarkKey(
+          item.url,
+          item.title || "",
+          normalizedPath,
+        ) === targetKey
       );
     });
     if (existsInTargetFolder) {
@@ -1635,8 +1644,10 @@ export default defineBackground(() => {
         return path;
       };
 
-      const basePath = await resolveFolderPath(
-        (removeInfo as { parentId?: string }).parentId,
+      const basePath = normalizeBookmarkFolderPath(
+        await resolveFolderPath(
+          (removeInfo as { parentId?: string }).parentId,
+        ),
       );
 
       const collectRemovedBookmarks = (
@@ -1674,7 +1685,7 @@ export default defineBackground(() => {
         await recordBookmarkDeletion(
           bookmark.url,
           bookmark.title,
-          bookmark.folderPath,
+          normalizeBookmarkFolderPath(bookmark.folderPath),
         );
       }
     } catch (error) {

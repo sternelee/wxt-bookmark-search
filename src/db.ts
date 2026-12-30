@@ -305,9 +305,30 @@ export async function clearAll(): Promise<void> {
   });
 }
 
+/** 判断错误是否来自存储配额不足 */
+export function isStorageQuotaError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const name = error instanceof Error ? error.name : "";
+  return (
+    name === "QuotaExceededError" ||
+    name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    /quota|storage.*full|exceeds?.*limit/i.test(message)
+  );
+}
+
 /** 写入通用 KV 存储（IndexedDB 结构化克隆，适合大数据块，无 storage.local 配额限制） */
 export async function kvSet(key: string, value: unknown): Promise<void> {
-  await db.kvStore.put({ key, value, updatedAt: Date.now() });
+  try {
+    await db.kvStore.put({ key, value, updatedAt: Date.now() });
+  } catch (error) {
+    if (isStorageQuotaError(error)) {
+      console.error(
+        `[db] IndexedDB quota exceeded while writing "${key}" — ` +
+          "reduce bookmark count / disable fulltext embedding, or free disk space",
+      );
+    }
+    throw error;
+  }
 }
 
 /** 读取通用 KV 存储 */

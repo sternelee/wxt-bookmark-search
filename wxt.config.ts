@@ -61,41 +61,61 @@ export default defineConfig({
     ],
   }),
   modules: ["@wxt-dev/module-solid"],
-  manifest: {
-    name: "Flow Search",
-    permissions: [
-      "storage",
-      "tabs",
-      "bookmarks",
-      "cookies",
-      "history",
-      "alarms",
-      // Daily digest completion notification
-      "notifications",
-      // Code Wiki: spawn offscreen document to host the parser Web Worker
-      // (Chrome MV3 only — Firefox falls back to in-SW cooperative yielding).
-      "offscreen",
-    ],
-    host_permissions: [
-      "https://x.com/*",
-      "https://twitter.com/*",
-      "https://api.x.com/*",
-      "https://www.googleapis.com/*",
-      "https://content.googleapis.com/*",
-      "https://api.dropboxapi.com/*",
-      "https://content.dropboxapi.com/*",
-      "https://api.github.com/*",
-      // TypeSafe Jev 评估 API（无 CORS 头，必须走 host permission）
-      "https://api.typesafe.ai/*",
-    ],
-    // 本地 HTML 提取（webxtract-blood）需要 WASM 实例化：
-    // MV3 默认 CSP (script-src 'self') 禁止 wasm-eval，需显式放开。
-    content_security_policy: {
-      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
-    },
-    omnibox: { keyword: "bi" },
-    trial_tokens: process.env.CHROME_AI_TRIAL_TOKEN
-      ? [{ token: process.env.CHROME_AI_TRIAL_TOKEN }]
-      : undefined,
+  // 函数式 manifest：按目标浏览器决定权限（offscreen 仅 Chrome 支持）
+  manifest: ({ browser }) => {
+    const isFirefox = browser === "firefox";
+    return {
+      name: "Flow Search",
+      permissions: [
+        "storage",
+        "tabs",
+        "bookmarks",
+        "cookies",
+        "history",
+        "alarms",
+        // Daily digest completion notification
+        "notifications",
+        // 放宽 storage.local / IndexedDB 配额（大书签集合 + 向量索引 + 代码向量）
+        "unlimitedStorage",
+        // Code Wiki: Chrome 专用 offscreen 文档宿主（Firefox 回退到 SW 内解析）
+        ...(isFirefox ? [] : ["offscreen"]),
+      ],
+      host_permissions: [
+        "https://x.com/*",
+        "https://twitter.com/*",
+        "https://api.x.com/*",
+        "https://www.googleapis.com/*",
+        "https://content.googleapis.com/*",
+        "https://api.dropboxapi.com/*",
+        "https://content.dropboxapi.com/*",
+        "https://api.github.com/*",
+        // TypeSafe Jev 评估 API（无 CORS 头，必须走 host permission）
+        "https://api.typesafe.ai/*",
+      ],
+      // 本地 HTML 提取（webxtract-blood）需要 WASM 实例化：
+      // MV3 默认 CSP (script-src 'self') 禁止 wasm-eval，需显式放开。
+      content_security_policy: {
+        extension_pages:
+          "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+      },
+      omnibox: { keyword: "bi" },
+      trial_tokens: process.env.CHROME_AI_TRIAL_TOKEN
+        ? [{ token: process.env.CHROME_AI_TRIAL_TOKEN }]
+        : undefined,
+      // Firefox 发布到 AMO 需要固定扩展 ID 与数据收集声明
+      ...(isFirefox
+        ? {
+            browser_specific_settings: {
+              gecko: {
+                id: "flow-search@sternelee.dev",
+                strict_min_version: "115.0",
+                data_collection_permissions: {
+                  required: ["none"],
+                },
+              },
+            },
+          }
+        : {}),
+    };
   },
 });

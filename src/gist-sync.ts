@@ -4,6 +4,7 @@
  */
 
 import { Octokit } from "octokit";
+import { normalizeBookmarkFolderPath } from "./bookmarkRoots";
 import type {
   GistBookmarkData,
   GistBookmarkNode,
@@ -189,7 +190,9 @@ interface BookmarkEntry {
 }
 
 function normalizeFolderPath(folderPath: string[]): string[] {
-  return folderPath.filter(Boolean);
+  // 首段浏览器内置根 → 稳定角色 token（@toolbar/@other/...），
+  // 让 Chrome 与 Firefox 的同一书签生成相同 key（避免跨浏览器重复）。
+  return normalizeBookmarkFolderPath(folderPath);
 }
 
 export function buildBookmarkKey(
