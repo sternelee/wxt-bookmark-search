@@ -442,7 +442,6 @@ const defaultSettings: Settings = {
   enableLLMEnrichment: true, // 默认启用 LLM 增强
   embeddingModel: "text-embedding-3-small", // 默认 embedding 模型
   llmModel: "gpt-4o-mini", // 默认 LLM 模型
-  embedBackend: "remote", // 默认远程 API；用户可在设置中切换为 local (on-device)
   embedContentMode: "summary", // 默认只用标题+摘要+标签；可切 fulltext 纳入正文
   readerBackend: "wasm", // 默认本地 WASM 转换（完全离线）；可选 jina
   // Per-service overrides: undefined = fall back to shared openaiApiKey/baseURL
@@ -520,9 +519,12 @@ export async function getSettings(): Promise<Settings> {
 /** 保存设置 */
 export async function saveSettings(settings: Partial<Settings>): Promise<void> {
   const current = await getSettings();
-  await browser.storage.local.set({
-    [SETTINGS_KEY]: { ...current, ...settings },
-  });
+  const next = { ...current, ...settings } as Settings & {
+    embedBackend?: unknown;
+  };
+  // 已移除的本地 embedding 后端设置：清理旧版本残留字段
+  delete next.embedBackend;
+  await browser.storage.local.set({ [SETTINGS_KEY]: next });
 }
 
 /** 恢复全部设置为默认值（不清除索引数据） */
@@ -535,7 +537,7 @@ export async function resetSettings(): Promise<void> {
 
 /**
  * 检查 AI 能力是否可用。
- * 兼容 per-service 配置（llmApiKey / embedApiKey）以及本地 embedding 后端（无需 Key）。
+ * 兼容 per-service 配置（llmApiKey / embedApiKey）。
  */
 export async function hasApiKey(): Promise<boolean> {
   const settings = await getSettings();

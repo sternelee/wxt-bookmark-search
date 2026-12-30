@@ -156,7 +156,7 @@ let pendingDimRevalidation = false;
 /**
  * 后台代码向量重嵌入（守卫触发时赋值）。
  * 代码索引初始化必须等它完成，避免用混合空间的向量重建索引；
- * 书签索引初始化不等待它，避免本地后端的串行 CPU 推理阻塞搜索可用性。
+ * 书签索引初始化不等待它，避免长时间重嵌入阻塞搜索可用性。
  */
 let codeReembed: Promise<void> | null = null;
 
@@ -621,7 +621,7 @@ async function performFullSearch(rawInput: string): Promise<SearchResult[]> {
   const resultLimit = Math.min(50, Math.max(5, settings.searchResultLimit ?? 20));
   const embedCfg = resolveEmbedConfig(settings);
   const jevOn = isJevEnabled(settings);
-  if (mode === "keyword" || (embedCfg.backend !== "local" && !embedCfg.apiKey)) {
+  if (mode === "keyword" || !embedCfg.apiKey) {
     // jev 引擎：用 Orama 全文召回候选，交给 jev 评审重排（无需 Embedding Key）
     if (jevOn) {
       try {
@@ -658,7 +658,6 @@ async function performFullSearch(rawInput: string): Promise<SearchResult[]> {
       undefined,
       embedCfg.model,
       embedCfg.baseURL,
-      embedCfg.backend,
     );
     let results: BookmarkRecord[];
 
@@ -780,7 +779,7 @@ export default defineBackground(() => {
   });
 
   // 初始化搜索引擎 (Orama)。新文档写入会等待此 Promise，避免启动期
-  // 本地 384 维向量写进尚未切换的旧 1024 维引擎（upsert 先于 init 完成）。
+  // 旧维度向量写进尚未切换的引擎（upsert 先于 init 完成）。
   // 运行期学到自定义模型的新维度时，通过回调重建当前会话的索引。
   registerRemoteDimChangeHandler(() => handleRemoteDimChange());
   const searchEngineReady = initSearchAndPopulate();
@@ -800,7 +799,7 @@ export default defineBackground(() => {
   initDailyDigestAlarm();
   initSourceSyncAlarms();
 
-  // 首次启动时检查是否需要索引（索引只需要 embedding，本地后端无需 Key）
+  // 首次启动时检查是否需要索引（索引只需要 embedding）
   // 已知模型无需探测；自定义模型先探测维度再初始化索引，避免 schema 按错误后备维度建立
   ensureRemoteVectorDim()
     .then(() => getSettings())
@@ -851,7 +850,7 @@ export default defineBackground(() => {
       const settings = await getSettings();
       const cfg = resolveEmbedConfig(settings);
       // 无法重新嵌入时（远端后端缺 API Key）保留现状，下次启动再校验
-      if (cfg.backend !== "local" && !cfg.apiKey) return 0;
+      if (!cfg.apiKey) return 0;
 
       const { db } = await import("../src/db");
       const space = embeddingSpaceId(settings);
@@ -911,9 +910,9 @@ export default defineBackground(() => {
 
       if (rebuildCode) {
         // 代码向量同源失效：按原始 chunk 重新嵌入（无需重下仓库）。
-        // 本地后端是串行 CPU 推理，全量重嵌入可能耗时数分钟，因此不阻塞
-        // 守卫返回（书签索引初始化不等它）；initCodeSearchAndPopulate 会
-        // 等待 codeReembed 完成后再加载 / 重建代码索引。
+        // 全量重嵌入可能耗时较长，因此不阻塞守卫返回（书签索引初始化
+        // 不等它）；initCodeSearchAndPopulate 会等待 codeReembed 完成后再
+        // 加载 / 重建代码索引。
         // 指纹在重嵌入完成后才落盘：SW 中途被杀时指纹仍是旧值，下次启动
         // 守卫会幂等重跑（书签重建为入队操作，重复执行无害）。
         codeReembed = (async () => {
@@ -924,7 +923,6 @@ export default defineBackground(() => {
             cfg.apiKey,
             cfg.model,
             cfg.baseURL,
-            cfg.backend,
           );
 
           const code = await import("../src/embed-code/index");
@@ -1914,7 +1912,7 @@ export default defineBackground(() => {
     const signal = searchAbortController.signal;
 
     // 查询向量已缓存时跳过 debounce 直接搜索
-    const debounceMs = hasCachedQuery(query, embedCfg.model, embedCfg.backend) ? 0 : 300;
+    const debounceMs = hasCachedQuery(query, embedCfg.model) ? 0 : 300;
 
     if (debounceMs > 0) {
       browser.omnibox.setDefaultSuggestion({
@@ -1995,7 +1993,6 @@ export default defineBackground(() => {
           signal,
           embedCfg.model,
           embedCfg.baseURL,
-          embedCfg.backend,
         );
 
         // 如果已中止，直接返回
@@ -2748,7 +2745,7 @@ export default defineBackground(() => {
             const askSettings = await getSettings();
             const askEmbedCfg = resolveEmbedConfig(askSettings);
             const askLLMCfg = resolveLLMConfig(askSettings);
-            if ((askEmbedCfg.backend !== "local" && !askEmbedCfg.apiKey) || !askLLMCfg.apiKey) {
+            if (!askEmbedCfg.apiKey || !askLLMCfg.apiKey) {
               return {
                 success: false,
                 error: t("background.apiKeyNotConfigured"),
@@ -2761,7 +2758,6 @@ export default defineBackground(() => {
               undefined,
               askEmbedCfg.model,
               askEmbedCfg.baseURL,
-              askEmbedCfg.backend,
             );
             const topK = message.topK || askSettings.ragTopK || 8;
             const results = await searchVector(queryVector, { limit: topK });
@@ -3035,7 +3031,7 @@ export default defineBackground(() => {
             await ensureRemoteVectorDim();
             const settings = await getSettings();
             const embedCfg = resolveEmbedConfig(settings);
-            if (embedCfg.backend !== "local" && !embedCfg.apiKey) {
+            if (!embedCfg.apiKey) {
               return { success: false, error: "No API key configured" };
             }
             const results = await semanticCodeSearch(
@@ -3047,7 +3043,6 @@ export default defineBackground(() => {
                 baseURL: embedCfg.baseURL,
                 model: embedCfg.model,
                 learnedDims: settings.embedModelDims,
-                backend: embedCfg.backend,
               },
             );
             return { success: true, results };
@@ -3377,14 +3372,13 @@ async function buildCodeGraphHandler(
 
   // 4. 嵌入（需 API key）
   let embeddings: CodeEmbedding[] = [];
-  if (chunks.length > 0 && (embedCfgForWiki.backend === "local" || embedApiKey)) {
+  if (chunks.length > 0 && embedApiKey) {
     try {
       embeddings = await embedChunks(
         chunks,
         embedApiKey,
         embedBaseURL,
         embedModel,
-        embedCfgForWiki.backend,
       );
       await saveCodeEmbedding(embeddings);
     } catch (e) {
@@ -3519,14 +3513,13 @@ async function syncWikiHandler(
   );
 
   let embeddings: CodeEmbedding[] = [];
-  if (chunks.length > 0 && (embedCfgForWiki.backend === "local" || embedApiKey)) {
+  if (chunks.length > 0 && embedApiKey) {
     try {
       embeddings = await embedChunks(
         chunks,
         embedApiKey,
         embedBaseURL,
         embedModel,
-        embedCfgForWiki.backend,
       );
       await saveCodeEmbedding(embeddings);
       await ensureCodeSearchEngine();
@@ -3586,7 +3579,7 @@ async function askCodebaseHandler(
   const embedCfg = resolveEmbedConfig(settings);
   const embedApiKey = embedCfg.apiKey;
   const llmApiKey = settings.llmApiKey || settings.openaiApiKey || "";
-  if ((embedCfg.backend !== "local" && !embedApiKey) || !llmApiKey) {
+  if (!embedApiKey || !llmApiKey) {
     return { success: false, error: "No API key configured" };
   }
 
@@ -3624,7 +3617,6 @@ async function askCodebaseHandler(
     undefined,
     settings.embeddingModel,
     embedBaseURL,
-    embedCfg.backend,
   );
   const TOP_K = 8;
   const ranked = await searchViaWorkerPool(
@@ -3650,7 +3642,6 @@ async function askCodebaseHandler(
     settings.embeddingModel,
     settings.llmModel,
     llmApiKey,
-    embedCfg.backend,
   );
   return {
     success: true,

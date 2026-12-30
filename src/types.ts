@@ -13,9 +13,8 @@ export interface OmniboxSuggestion {
 }
 
 /**
- * 向量维度由 embedding 后端决定，见 `embedding-space.ts`：
- * local = 384（@ternlight/mini），remote = 1024（BGE-M3 等）。
- * 两种后端是互不兼容的向量空间，切换后必须重建存量向量。
+ * 向量维度由远程 embedding 模型决定，见 `embedding-space.ts`。
+ * 切换模型或服务商即进入不兼容的向量空间，必须重建存量向量。
  */
 
 /** 向量化书签记录 */
@@ -190,9 +189,6 @@ export interface Settings {
   // 模型配置
   embeddingModel?: string; // Embedding 模型名称
   llmModel?: string; // LLM 模型名称
-
-  /** Embedding 后端: "local" = on-device WASM (@ternlight/mini, 384 维, 无 API), "remote" = HTTP API */
-  embedBackend?: "local" | "remote";
 
   /**
    * 向量化内容范围：summary（标题+摘要+标签，默认）或 fulltext（额外纳入页面正文）。

@@ -3,21 +3,11 @@ import { fileURLToPath } from "node:url";
 
 // WASM 资产（package exports 未导出 .wasm）由构建钩子复制到 public/，
 // 运行时通过 browser.runtime.getURL 加载：
-// - @ternlight/mini: 本地 embedding 引擎
 // - @xberg-io/html-to-markdown-wasm: 本地 HTML→Markdown 转换器（readerBackend = "wasm"）
 import { copyFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const WASM_ASSETS: Array<{ source: string; fileName: string }> = [
-  {
-    source: fileURLToPath(
-      new URL(
-        "./node_modules/@ternlight/mini/pkg-web/tern_engine_bg.wasm",
-        import.meta.url,
-      ),
-    ),
-    fileName: "tern_engine_bg.wasm",
-  },
   {
     source: fileURLToPath(
       new URL(
@@ -45,12 +35,12 @@ export default defineConfig({
     },
   },
   // 阻止 Vite 把 .wasm 内联成 base64 塞进 background.js：
-  // @xberg-io/html-to-markdown-wasm 与 @ternlight/mini 都用
+  // @xberg-io/html-to-markdown-wasm 用
   // `new URL('*.wasm', import.meta.url)` 定位 wasm，Vite 的
   // vite:asset-import-meta-url 插件会把它当资源字面量烘进产物：
   // - 给 new URL 打上 /* @vite-ignore */（该插件显式跳过这种写法）
   // - assetsInlineLimit: 0 作为第二道防护（小资源也不再转 base64）
-  // 否则两份 wasm 合计 ~16MB base64 会让 background.js 膨胀到 20MB，
+  // 否则 wasm 被转成 base64 会让 background.js 异常膨胀，
   // 而运行时真正加载的是 public/ 下经 browser.runtime.getURL 取到的那份。
   vite: () => ({
     build: { assetsInlineLimit: 0 },
@@ -99,7 +89,7 @@ export default defineConfig({
       // TypeSafe Jev 评估 API（无 CORS 头，必须走 host permission）
       "https://api.typesafe.ai/*",
     ],
-    // 本地 embedding (@ternlight/mini) 需要 WASM 实例化：
+    // 本地 HTML→Markdown 转换（@xberg-io/html-to-markdown-wasm）需要 WASM 实例化：
     // MV3 默认 CSP (script-src 'self') 禁止 wasm-eval，需显式放开。
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",

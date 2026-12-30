@@ -1,15 +1,10 @@
 /**
- * Embedding 统一入口 — 根据 `embedBackend` 路由到本地 (on-device) 或远程 (API) 实现
+ * Embedding 统一入口 — OpenAI-compatible HTTP API
  *
- * - "local"  → @ternlight/mini (WASM, 384 维, 无网络)
- * - "remote" → OpenAI-compatible HTTP API（默认，向后兼容）
- *
- * 公共 API 与 0.x 完全一致，仅新增最后一个可选参数 `embedBackend`。
- * 旧调用方未传该参数时默认 "remote"，行为不变。
+ * 文档与查询向量均由远程 embedding 服务生成，检索在本地完成。
  */
 
 import {
-  LOCAL_VECTOR_DIM,
   DEFAULT_EMBED_MODEL,
   effectiveRemoteModel,
   getKnownRemoteVectorDim,
@@ -19,21 +14,11 @@ import {
 } from "./embedding-space";
 import { normalizeBaseURL, resolveEmbedConfig } from "./service-config";
 import { getSettings, saveSettings } from "./db";
-import {
-  localEmbed,
-  localBatchEmbed,
-  testLocalEmbedding,
-  LOCAL_EMBEDDING_DIM,
-  LOCAL_MODEL_NAME,
-} from "./embedding-local";
 
 export const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 /** 默认远程 embedding 模型（唯一真相源在 embedding-space.ts） */
 export const DEFAULT_MODEL = DEFAULT_EMBED_MODEL;
 const MAX_INPUT_LENGTH = 8000;
-
-/** 嵌入后端选择 */
-export type EmbedBackend = "local" | "remote";
 
 /** 缓存配置 */
 const CACHE_CONFIG = {
@@ -58,23 +43,21 @@ class EmbeddingCache {
     this.ttlMs = ttlMs;
   }
 
-  /** 生成缓存 key，加入 backend/context/model 前缀避免混用 */
+  /** 生成缓存 key，加入 context/model 前缀避免混用 */
   private hash(
     text: string,
     context: "query" | "doc" = "doc",
     model: string = DEFAULT_MODEL,
-    backend: EmbedBackend = "remote",
   ): string {
-    return `${backend}:${model}:${context}:${text.trim().toLowerCase()}`;
+    return `${model}:${context}:${text.trim().toLowerCase()}`;
   }
 
   get(
     text: string,
     context: "query" | "doc" = "doc",
     model: string = DEFAULT_MODEL,
-    backend: EmbedBackend = "remote",
   ): number[] | null {
-    const key = this.hash(text, context, model, backend);
+    const key = this.hash(text, context, model);
     const entry = this.cache.get(key);
 
     if (!entry) return null;
@@ -95,9 +78,8 @@ class EmbeddingCache {
     embedding: number[],
     context: "query" | "doc" = "doc",
     model: string = DEFAULT_MODEL,
-    backend: EmbedBackend = "remote",
   ): void {
-    const key = this.hash(text, context, model, backend);
+    const key = this.hash(text, context, model);
 
     if (this.cache.has(key)) {
       this.cache.delete(key);
@@ -131,9 +113,8 @@ class EmbeddingCache {
     text: string,
     context: "query" | "doc" = "doc",
     model: string = DEFAULT_MODEL,
-    backend: EmbedBackend = "remote",
   ): boolean {
-    const key = this.hash(text, context, model, backend);
+    const key = this.hash(text, context, model);
     const entry = this.cache.get(key);
     if (!entry) return false;
     if (Date.now() - entry.timestamp > this.ttlMs) {
@@ -168,16 +149,13 @@ export interface EmbeddingError {
   message?: string;
 }
 
-/**
- * 解析 embedding 模型名称（本地后端始终返回本地模型标签）
- */
-function resolveModel(model: string | undefined, backend: EmbedBackend): string {
-  if (backend === "local") return LOCAL_MODEL_NAME;
+/** 解析 embedding 模型名称 */
+function resolveModel(model: string | undefined): string {
   return model || DEFAULT_MODEL;
 }
 
 /**
- * 单条 embedding — 根据 backend 分派
+ * 单条 embedding
  *
  * 返回 shape 保持 { embedding, tokens, cached } 不变
  */
@@ -188,56 +166,45 @@ export async function getEmbedding(
   model: string = DEFAULT_MODEL,
   baseURL: string = DEFAULT_BASE_URL,
   context: "query" | "doc" = "doc",
-  backend: EmbedBackend = "remote",
 ): Promise<{ embedding: number[]; tokens: number; cached: boolean }> {
-  const effectiveModel = resolveModel(model, backend);
+  const effectiveModel = resolveModel(model);
 
   // 缓存查询
-  const cached = embeddingCache.get(text, context, effectiveModel, backend);
+  const cached = embeddingCache.get(text, context, effectiveModel);
   if (cached) {
     return { embedding: cached, tokens: 0, cached: true };
   }
 
-  let embedding: number[];
-  let tokens = 0;
+  const truncatedText = text.slice(0, MAX_INPUT_LENGTH);
+  const endpoint = `${normalizeBaseURL(baseURL)}/embeddings`;
 
-  if (backend === "local") {
-    // 本地后端：忽略 apiKey / baseURL / model；忽略 signal（同步 CPU 调用）
-    // 不加零填充 —— Orama schema 维度由 getEmbeddingDim() 决定（local=384）
-    embedding = await localEmbed(text);
-  } else {
-    // 远程后端
-    const truncatedText = text.slice(0, MAX_INPUT_LENGTH);
-    const endpoint = `${normalizeBaseURL(baseURL)}/embeddings`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      input: truncatedText,
+    }),
+    signal,
+  });
 
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        input: truncatedText,
-      }),
-      signal,
-    });
-
-    if (!response.ok) {
-      const error = (await response.json().catch(() => ({}))) as EmbeddingError;
-      throw new Error(
-        error.error?.message || error.message || `API error: ${response.status}`,
-      );
-    }
-
-    const data = (await response.json()) as EmbeddingResponse;
-    embedding = data.data[0].embedding;
-    tokens = data.usage.total_tokens;
-
-    await observeRemoteDim(model, baseURL, embedding.length);
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({}))) as EmbeddingError;
+    throw new Error(
+      error.error?.message || error.message || `API error: ${response.status}`,
+    );
   }
 
-  embeddingCache.set(text, embedding, context, effectiveModel, backend);
+  const data = (await response.json()) as EmbeddingResponse;
+  const embedding = data.data[0].embedding;
+  const tokens = data.usage.total_tokens;
+
+  await observeRemoteDim(model, baseURL, embedding.length);
+
+  embeddingCache.set(text, embedding, context, effectiveModel);
 
   return { embedding, tokens, cached: false };
 }
@@ -358,7 +325,7 @@ async function observeRemoteDim(
  * 探测当前远程配置的 embedding 维度（仅针对内建表未收录且尚未学习的模型）。
  *
  * 在向量空间守卫 / 搜索引擎初始化之前调用：schema 维度、指纹和校验都依赖
- * 它。local 后端、缺 API Key、内建模型或已学习过的模型直接返回；
+ * 它。缺 API Key、内建模型或已学习过的模型直接返回；
  * 探测失败仅告警并进入冷却期，后续真实嵌入响应仍会触发学习。
  */
 let dimProbePromise: Promise<void> | null = null;
@@ -378,7 +345,7 @@ async function probeUnknownRemoteDim(): Promise<void> {
   try {
     const settings = await getSettings();
     const cfg = resolveEmbedConfig(settings);
-    if (cfg.backend !== "remote" || !cfg.apiKey) return;
+    if (!cfg.apiKey) return;
     const model = effectiveRemoteModel(cfg.model);
     if (getKnownRemoteVectorDim(model) !== undefined) return;
     const key = remoteVectorDimKey(cfg.baseURL, model);
@@ -437,13 +404,13 @@ async function probeUnknownRemoteDim(): Promise<void> {
   }
 }
 
-/** 单次 API 请求最大批量条数（仅远程后端使用） */
+/** 单次 API 请求最大批量条数 */
 const MAX_BATCH_CHUNK = 32;
 
 /**
- * 批量 embedding — 根据 backend 分派
+ * 批量 embedding
  *
- * 传入 signal 时支持中途取消（远程后端会在分块边界与 HTTP 请求上生效）：
+ * 传入 signal 时支持中途取消（会在分块边界与 HTTP 请求上生效）：
  * 取消会抛出 AbortError，调用方应结合 signal.aborted 判断是「用户停止」而非真实失败。
  */
 export async function batchEmbedTexts(
@@ -451,19 +418,18 @@ export async function batchEmbedTexts(
   apiKey: string,
   model: string = DEFAULT_MODEL,
   baseURL: string = DEFAULT_BASE_URL,
-  backend: EmbedBackend = "remote",
   signal?: AbortSignal,
 ): Promise<number[][]> {
   if (texts.length === 0) return [];
 
-  const effectiveModel = resolveModel(model, backend);
+  const effectiveModel = resolveModel(model);
   const results: number[][] = new Array(texts.length);
   const uncachedIndices: number[] = [];
   const uncachedTexts: string[] = [];
 
   // 1. 检查缓存
   texts.forEach((text, i) => {
-    const cached = embeddingCache.get(text, "doc", effectiveModel, backend);
+    const cached = embeddingCache.get(text, "doc", effectiveModel);
     if (cached) {
       results[i] = cached;
     } else {
@@ -479,21 +445,10 @@ export async function batchEmbedTexts(
   }
 
   console.log(
-    `[embedding] Cache hit: ${texts.length - uncachedTexts.length}/${texts.length} (backend=${backend})`,
+    `[embedding] Cache hit: ${texts.length - uncachedTexts.length}/${texts.length}`,
   );
 
-  // 2. 本地后端：串行推理（维度 = LOCAL_VECTOR_DIM）
-  if (backend === "local") {
-    const vectors = await localBatchEmbed(uncachedTexts);
-    vectors.forEach((vec, i) => {
-      const globalIdx = uncachedIndices[i];
-      results[globalIdx] = vec;
-      embeddingCache.set(uncachedTexts[i], vec, "doc", effectiveModel, backend);
-    });
-    return results;
-  }
-
-  // 3. 远程后端：分批 HTTP 请求
+  // 2. 分批 HTTP 请求
   const truncated = uncachedTexts.map((t) => t.slice(0, MAX_INPUT_LENGTH));
   const endpoint = `${normalizeBaseURL(baseURL)}/embeddings`;
 
@@ -561,7 +516,7 @@ export async function batchEmbedTexts(
     embeddings.forEach((embedding, i) => {
       const globalIdx = chunkIndices[i];
       results[globalIdx] = embedding;
-      embeddingCache.set(chunkOriginals[i], embedding, "doc", effectiveModel, backend);
+      embeddingCache.set(chunkOriginals[i], embedding, "doc", effectiveModel);
     });
   }
 
@@ -570,10 +525,8 @@ export async function batchEmbedTexts(
 
 /**
  * BGE-M3 等指令型 embedding 模型需要查询前缀才能正确对齐 query-doc 向量空间。
- * 本地后端使用 MiniLM 蒸馏模型，不加前缀。
  */
-function getQueryInstructionPrefix(model: string, backend: EmbedBackend): string {
-  if (backend === "local") return "";
+function getQueryInstructionPrefix(model: string): string {
   const lower = model.toLowerCase();
   if (
     lower.includes("bge") ||
@@ -593,10 +546,9 @@ export async function getQueryEmbedding(
   signal?: AbortSignal,
   model: string = DEFAULT_MODEL,
   baseURL: string = DEFAULT_BASE_URL,
-  backend: EmbedBackend = "remote",
 ): Promise<number[]> {
-  const effectiveModel = resolveModel(model, backend);
-  const instruction = getQueryInstructionPrefix(effectiveModel, backend);
+  const effectiveModel = resolveModel(model);
+  const instruction = getQueryInstructionPrefix(effectiveModel);
   const { embedding } = await getEmbedding(
     instruction + query,
     apiKey,
@@ -604,31 +556,21 @@ export async function getQueryEmbedding(
     model,
     baseURL,
     "query",
-    backend,
   );
   return embedding;
 }
 
-/**
- * 测试 API Key / 本地引擎可用性
- *
- * - local: 直接调用本地引擎一次，确认输出维度正确
- * - remote: 发送一次测试 embedding 请求
- */
+/** 测试 API Key 可用性：发送一次测试 embedding 请求 */
 export async function testApiKey(
   apiKey: string,
   model: string = DEFAULT_MODEL,
   baseURL: string = DEFAULT_BASE_URL,
-  backend: EmbedBackend = "remote",
 ): Promise<true> {
-  if (backend === "local") {
-    return testLocalEmbedding();
-  }
-  await getEmbedding("test", apiKey, undefined, model, baseURL, "doc", backend);
+  await getEmbedding("test", apiKey, undefined, model, baseURL, "doc");
   return true;
 }
 
-/** 清空向量缓存（local + remote 共享同一缓存实例，键含 backend 前缀互不干扰） */
+/** 清空向量缓存 */
 export function clearEmbeddingCache(): void {
   embeddingCache.clear();
 }
@@ -642,11 +584,6 @@ export function getCacheStats(): { size: number; maxSize: number } {
 export function hasCachedQuery(
   query: string,
   model: string = DEFAULT_MODEL,
-  backend: EmbedBackend = "remote",
 ): boolean {
-  const effectiveModel = resolveModel(model, backend);
-  return embeddingCache.has(query, "query", effectiveModel, backend);
+  return embeddingCache.has(query, "query", resolveModel(model));
 }
-
-/** 重新导出本地模型元数据 / 向量维度（供 UI 展示与索引维度推导） */
-export { LOCAL_EMBEDDING_DIM, LOCAL_MODEL_NAME, LOCAL_VECTOR_DIM };

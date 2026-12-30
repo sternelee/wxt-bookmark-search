@@ -38,11 +38,9 @@ export default function APISettings() {
   const [llmModel, setLLMModel] = createSignal("");
   const [enableLLMEnrichment, setEnableLLMEnrichment] = createSignal(true);
   const [aiProvider, setAIProvider] = createSignal<"remote" | "disabled">("remote");
-  const [embedBackend, setEmbedBackend] = createSignal<"local" | "remote">("remote");
   const [embedContentMode, setEmbedContentMode] =
     createSignal<EmbedContentMode>("summary");
   const [readerBackend, setReaderBackend] = createSignal<ReaderBackend>("wasm");
-  const [localEngineInfo, setLocalEngineInfo] = createSignal("");
   const [embeddingTested, setEmbeddingTested] = createSignal(false);
   const [showAdvanced, setShowAdvanced] = createSignal(false);
   // Per-service override: LLM / Embedding 可指向不同服务。默认收起隐藏。
@@ -70,7 +68,6 @@ export default function APISettings() {
     setAIProvider(
       provider === "disabled" ? "disabled" : "remote",
     );
-    setEmbedBackend(settings.embedBackend === "local" ? "local" : "remote");
     setEmbedContentMode(normalizeEmbedContentMode(settings.embedContentMode));
     setReaderBackend(normalizeReaderBackend(settings.readerBackend));
     // Per-service override 初始化
@@ -81,9 +78,8 @@ export default function APISettings() {
   });
 
   const handleSave = async () => {
-    // 本地 embedding 无需 Key；远程 embedding 可用 per-service Key 覆盖共享 Key
-    const embedUsable =
-      embedBackend() === "local" || !!(embedApiKey() || apiKey()).trim();
+    // Embedding 可用 per-service Key 覆盖共享 Key
+    const embedUsable = !!(embedApiKey() || apiKey()).trim();
     if (!embedUsable) {
       setStatus({ message: t("options.api.apiKeyRequired"), type: "error" });
       return;
@@ -103,14 +99,12 @@ export default function APISettings() {
         baseURL: nextBaseURL || undefined,
         embedBaseURL: nextEmbedBaseURL || undefined,
         embeddingModel: nextEmbeddingModel || undefined,
-        embedBackend: embedBackend(),
         embedApiKey: nextEmbedApiKey || undefined,
         openaiApiKey: nextOpenaiApiKey,
       });
       const currentCfg = resolveEmbedConfig(currentSettings);
       // 自定义模型换 Key 后可能才探测成功维度：即使模型/地址未变也重走一次守卫
       const unknownRemoteKeyChanged =
-        nextCfg.backend === "remote" &&
         currentCfg.apiKey !== nextCfg.apiKey &&
         getKnownRemoteVectorDim(nextCfg.model) === undefined;
       const shouldReindexEmbeddings =
@@ -118,7 +112,6 @@ export default function APISettings() {
           baseURL: nextBaseURL || undefined,
           embedBaseURL: nextEmbedBaseURL || undefined,
           embeddingModel: nextEmbeddingModel || undefined,
-          embedBackend: embedBackend(),
           embedContentMode: embedContentMode(),
         }) || unknownRemoteKeyChanged;
 
@@ -126,7 +119,6 @@ export default function APISettings() {
         openaiApiKey: apiKey(),
         baseURL: baseURL() || undefined,
         embeddingModel: embeddingModel() || undefined,
-        embedBackend: embedBackend(),
         embedContentMode: embedContentMode(),
         readerBackend: readerBackend(),
         llmModel: llmModel() || undefined,
@@ -169,7 +161,7 @@ export default function APISettings() {
   const handleTest = async () => {
     setIsTesting(true);
     try {
-      if (embedBackend() !== "local" && !(embedApiKey() || apiKey()).trim()) {
+      if (!(embedApiKey() || apiKey()).trim()) {
         setStatus({ message: t("options.api.apiKeyRequired"), type: "error" });
         return;
       }
@@ -186,21 +178,8 @@ export default function APISettings() {
         embedKey,
         embeddingModel() || undefined,
         embedBase,
-        embedBackend(),
       ).then(
-        async (v) => {
-          if (embedBackend() === "local") {
-            try {
-              const { getLocalEngineInfo } = await import(
-                "../../../src/embedding-local"
-              );
-              setLocalEngineInfo(getLocalEngineInfo());
-            } catch {
-              /* engineInfo 不可用时忽略 */
-            }
-          }
-          return { ok: true as const, value: v as true };
-        },
+        (v) => ({ ok: true as const, value: v as true }),
         (err) => ({
           ok: false as const,
           message: err instanceof Error ? err.message : String(err),
@@ -233,10 +212,7 @@ export default function APISettings() {
           setStatus({ message: llmResult.message, type: "error" });
         } else {
           setStatus({
-            message:
-              embedBackend() === "local"
-                ? t("options.api.localTestSuccess")
-                : t("options.api.testSuccess"),
+            message: t("options.api.testSuccess"),
             type: "success",
           });
         }
@@ -304,41 +280,6 @@ export default function APISettings() {
       <CardContent>
         <div class="mb-4">
           <label class="text-sm font-medium block mb-1">
-            {t("options.api.embedBackend")}
-          </label>
-          <select
-            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            value={embedBackend()}
-            onChange={(e) =>
-              setEmbedBackend(e.currentTarget.value as "local" | "remote")
-            }
-          >
-            <option value="remote">{t("options.api.embedBackendRemote")}</option>
-            <option value="local">{t("options.api.embedBackendLocal")}</option>
-          </select>
-          <p class="text-xs text-muted-foreground mt-1">
-            {t("options.api.embedBackendHint")}
-          </p>
-          <Show when={embedBackend() === "local"}>
-            <div class="mt-2 rounded-md border border-border p-3 text-xs text-muted-foreground space-y-1">
-              <div>
-                <span class="font-medium text-foreground">
-                  {t("options.api.localModel")}:
-                </span>{" "}
-                ternlight/mini (384-dim, WASM)
-              </div>
-              <Show when={localEngineInfo()}>
-                <div class="break-all">{localEngineInfo()}</div>
-              </Show>
-              <div class="mt-2 pt-2 border-t border-border text-amber-600">
-                {t("options.api.localLangWarn")}
-              </div>
-            </div>
-          </Show>
-        </div>
-
-        <div class="mb-4">
-          <label class="text-sm font-medium block mb-1">
             {t("options.api.embedContentMode")}
           </label>
           <select
@@ -358,11 +299,6 @@ export default function APISettings() {
           <p class="text-xs text-muted-foreground mt-1">
             {t("options.api.embedContentModeHint")}
           </p>
-          <Show when={embedContentMode() === "fulltext" && embedBackend() === "local"}>
-            <p class="text-xs text-amber-600 mt-1">
-              {t("options.api.embedContentModeLocalWarn")}
-            </p>
-          </Show>
         </div>
 
         <div class="mb-4">
@@ -385,16 +321,14 @@ export default function APISettings() {
           </p>
         </div>
 
-        <Show when={embedBackend() === "remote"}>
-          <InputField
-            label="API Key"
-            type="password"
-            placeholder="sk-..."
-            value={apiKey()}
-            onChange={(value) => setApiKey(value)}
-            hint={t("options.api.apiKeyHint")}
-          />
-        </Show>
+        <InputField
+          label="API Key"
+          type="password"
+          placeholder="sk-..."
+          value={apiKey()}
+          onChange={(value) => setApiKey(value)}
+          hint={t("options.api.apiKeyHint")}
+        />
 
         <div class="mt-4">
           <button
@@ -407,23 +341,21 @@ export default function APISettings() {
 
           <Show when={showAdvanced()}>
             <div class="mt-3 space-y-4 pl-2 border-l-2 border-gray-200">
-              <Show when={embedBackend() === "remote"}>
-                <InputField
-                  label="Base URL"
-                  placeholder="https://api.siliconflow.cn/v1"
-                  value={baseURL()}
-                  onChange={(value) => setBaseURL(value)}
-                  hint={t("options.api.baseURLHint")}
-                />
+              <InputField
+                label="Base URL"
+                placeholder="https://api.siliconflow.cn/v1"
+                value={baseURL()}
+                onChange={(value) => setBaseURL(value)}
+                hint={t("options.api.baseURLHint")}
+              />
 
-                <InputField
-                  label={t("options.api.embeddingModel")}
-                  placeholder="BAAI/bge-m3"
-                  value={embeddingModel()}
-                  onChange={(value) => setEmbeddingModel(value)}
-                  hint={t("options.api.embeddingModelHint")}
-                />
-              </Show>
+              <InputField
+                label={t("options.api.embeddingModel")}
+                placeholder="BAAI/bge-m3"
+                value={embeddingModel()}
+                onChange={(value) => setEmbeddingModel(value)}
+                hint={t("options.api.embeddingModelHint")}
+              />
 
               <InputField
                 label={t("options.api.llmModel")}
@@ -455,7 +387,6 @@ export default function APISettings() {
           <Show when={showPerService()}>
             <div class="mt-3 space-y-4 pl-2 border-l-2 border-gray-200">
               {/* Embedding service override */}
-              <Show when={embedBackend() === "remote"}>
               <div class="rounded-md border border-border p-3 space-y-3">
                 <div class="text-sm font-semibold">
                   {t("options.api.perServiceEmbedTitle")}
@@ -492,7 +423,6 @@ export default function APISettings() {
                   onChange={(value) => setEmbeddingModel(value)}
                 />
               </div>
-              </Show>
 
               {/* LLM service override */}
               <div class="rounded-md border border-border p-3 space-y-3">

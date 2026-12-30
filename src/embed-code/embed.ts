@@ -22,11 +22,10 @@ export async function embedChunks(
   apiKey: string,
   baseURL?: string,
   model?: string,
-  backend: "local" | "remote" = "remote",
 ): Promise<CodeEmbedding[]> {
   // BGE-M3 不使用指令前缀。直接将代码内容截断到 4000 字符喂入。
   const texts = chunks.map((c) => c.content.slice(0, 4000));
-  const vectors = await batchEmbedTexts(texts, apiKey, model, baseURL, backend);
+  const vectors = await batchEmbedTexts(texts, apiKey, model, baseURL);
   const embeddings: CodeEmbedding[] = [];
   for (let i = 0; i < chunks.length; i++) {
     embeddings.push({
@@ -66,9 +65,9 @@ export async function getCodeEmbeddings(
 }
 
 /**
- * 用当前 embedding 后端重新计算全部代码向量。
+ * 用当前 embedding 模型重新计算全部代码向量。
  *
- * 向量空间变更（切换 local/remote 或更换模型）时，存量代码向量与新的查询向量
+ * 向量空间变更（更换模型或服务商）时，存量代码向量与新的查询向量
  * 不再可比，必须按原始 chunk 文本重新嵌入。chunk 文本随向量一起持久化，
  * 因此无需重新下载仓库。
  *
@@ -78,7 +77,6 @@ export async function reembedAllCodeEmbeddings(
   apiKey: string,
   model?: string,
   baseURL?: string,
-  backend: "local" | "remote" = "remote",
 ): Promise<number> {
   const total = await db.codeEmbeddings.count();
   if (total === 0) return 0;
@@ -104,7 +102,6 @@ export async function reembedAllCodeEmbeddings(
       apiKey,
       model,
       baseURL,
-      backend,
     );
     // 嵌入失败的条目跳过（保留旧向量与 chunk，下轮守卫可重试），不写入空向量
     const updated = embeddable

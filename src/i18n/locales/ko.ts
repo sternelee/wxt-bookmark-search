@@ -82,23 +82,11 @@ export default {
 
     api: {
       title: "🔑 API 설정",
-      embedBackend: "Embedding 백엔드",
-      embedBackendRemote: "원격 API",
-      embedBackendLocal: "로컬 (기기 내, API 키 불필요)",
-      embedBackendHint:
-        "로컬은 @ternlight/mini WASM (384차원 벡터, 기기 내에서 완전 동작, 네트워크 불필요)을 사용합니다. 원격은 HTTP Embedding API를 사용합니다.",
-      localModel: "로컬 모델",
-      localLangWarn:
-        "⚠️ 이 모델은 영어만 인코딩합니다. 중국어로만 된 임의의 두 문자열 코사인 유사도는 측정 결과 항상 1.0(중국어 토큰이 완전히 버려짐)이며 입력은 128 토큰에서 잘립니다. 중국어 북마크의 벡터 검색은 무작위 순서로 퇴화하고 키워드 검색만 유효합니다. 비영어 콘텐츠에는 원격 다국어 모델(BGE-M3 등)을 사용하세요.",
       embedContentMode: "벡터화할 내용",
       embedContentModeSummary: "제목 + 요약 + 태그 (기본값)",
       embedContentModeFulltext: "제목 + 요약 + 태그 + 페이지 본문",
       embedContentModeHint:
         "어떤 텍스트를 벡터로 만들지 결정합니다. 본문을 포함하면 '개념으로 긴 글 검색'의 재현율이 올라가지만 원격 API의 토큰 소비가 늘어납니다. 전환하면 인덱스 전체를 다시 만듭니다.",
-      embedContentModeLocalWarn:
-        "⚠️ 로컬 모델은 영어만 인코딩하고 128 토큰에서 잘리므로 비영어 콘텐츠에서는 본문을 포함해도 거의 효과가 없습니다. 원격 다국어 모델과 함께 사용하세요.",
-      localTestSuccess: "✓ 로컬 Embedding 엔진이 정상 작동합니다",
-      localEngineInfo: "엔진: {{info}}",
       apiKeyHint: "OpenAI, SiliconFlow, Azure OpenAI 등 호환 API 지원",
       baseURL: "API 기본 URL",
       baseURLHint: "API 기본 URL(/v1 포함), 기본값: https://api.openai.com/v1",

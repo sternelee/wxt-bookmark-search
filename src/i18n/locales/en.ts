@@ -83,23 +83,11 @@ export default {
 
     api: {
       title: "🔑 API Configuration",
-      embedBackend: "Embedding Backend",
-      embedBackendRemote: "Remote API",
-      embedBackendLocal: "Local (On-device, no API key)",
-      embedBackendHint:
-        "Local uses @ternlight/mini WASM (384-dim vectors, runs entirely on your device, no network). Remote uses an HTTP embedding API.",
-      localModel: "Local model",
-      localLangWarn:
-        "⚠️ This model only encodes English: measured cosine similarity between any two Chinese-only strings is exactly 1.0 (Chinese tokens are dropped entirely), and input is truncated at 128 tokens. Vector search over Chinese bookmarks degrades to random ordering; only keyword search works. Use a remote multilingual model (e.g. BGE-M3) for non-English content.",
       embedContentMode: "Content to embed",
       embedContentModeSummary: "Title + summary + tags (default)",
       embedContentModeFulltext: "Title + summary + tags + page body",
       embedContentModeHint:
         "Which text becomes the vector. Including the body improves recall when you describe a long article by its concepts, but raises token usage on remote APIs. Switching rebuilds the whole index.",
-      embedContentModeLocalWarn:
-        "⚠️ The local model only encodes English and truncates at 128 tokens, so including the body gains almost nothing for non-English content. Pair it with a remote multilingual model.",
-      localTestSuccess: "✓ Local embedding engine is working",
-      localEngineInfo: "Engine: {{info}}",
       apiKeyHint:
         "Supports OpenAI, SiliconFlow, Azure OpenAI and compatible APIs",
       baseURL: "API Base URL",

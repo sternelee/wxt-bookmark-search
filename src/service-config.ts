@@ -24,8 +24,6 @@ export interface EmbedConfig {
   apiKey: string;
   baseURL: string;
   model?: string;
-  /** 后端: "local" = on-device WASM, "remote" = HTTP API */
-  backend: "local" | "remote";
 }
 
 /** LLM 服务解析后的有效配置 */
@@ -38,7 +36,6 @@ export interface LLMConfig {
 /** 解析 Embedding 服务配置（override > shared） */
 export function resolveEmbedConfig(settings: Settings): EmbedConfig {
   return {
-    backend: settings.embedBackend === "local" ? "local" : "remote",
     apiKey: (settings.embedApiKey || settings.openaiApiKey || "").trim(),
     baseURL: normalizeBaseURL(
       settings.embedBaseURL ||
@@ -62,13 +59,9 @@ export function resolveLLMConfig(settings: Settings): LLMConfig {
   };
 }
 
-/**
- * 判断 Embedding 是否可直接使用。
- * 本地（on-device）后端不需要 API Key；远程后端必须有 Key。
- */
+/** 判断 Embedding 是否可直接使用（远程 API 必须有 Key） */
 export function isEmbedConfigured(settings: Settings): boolean {
-  const cfg = resolveEmbedConfig(settings);
-  return cfg.backend === "local" || !!cfg.apiKey;
+  return !!resolveEmbedConfig(settings).apiKey;
 }
 
 /** 判断 LLM 是否可直接使用（远程服务必须有 API Key） */
@@ -83,9 +76,12 @@ export function isEmbedConfigChanged(
 ): boolean {
   const a = resolveEmbedConfig({ ...prev, ...next } as Settings);
   const b = resolveEmbedConfig(prev);
+  // 旧版本本地后端（已移除）：切回远程后必须重建一次
+  const legacyLocal =
+    (prev as Settings & { embedBackend?: string }).embedBackend === "local";
 
   return (
-    a.backend !== b.backend ||
+    legacyLocal ||
     a.baseURL !== b.baseURL ||
     (a.model || "") !== (b.model || "") ||
     // 向量内容范围改变 → 存量向量描述的是不同文本，必须全量重建

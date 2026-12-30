@@ -83,23 +83,11 @@ export default {
 
     api: {
       title: "🔑 API 設定",
-      embedBackend: "Embedding バックエンド",
-      embedBackendRemote: "リモート API",
-      embedBackendLocal: "ローカル (端末内, API キー不要)",
-      embedBackendHint:
-        "ローカルは @ternlight/mini WASM (384次元ベクトル、端末内で完結、ネットワーク不要)。リモートは HTTP Embedding API を使用。",
-      localModel: "ローカルモデル",
-      localLangWarn:
-        "⚠️ このモデルは英語のみをエンコードします。中国語のみの任意の 2 文字列のコサイン類似度は実測で常に 1.0（中国語トークンが完全に破棄される）で、入力は 128 トークンで打ち切られます。中国語ブックマークのベクトル検索はランダムな順序に退化し、キーワード検索のみ有効です。非英語コンテンツにはリモートの多言語モデル（BGE-M3 など）を使用してください。",
       embedContentMode: "ベクトル化する内容",
       embedContentModeSummary: "タイトル + 要約 + タグ（デフォルト）",
       embedContentModeFulltext: "タイトル + 要約 + タグ + ページ本文",
       embedContentModeHint:
         "どのテキストをベクトルにするかを決めます。本文を含めると「概念で長文を検索」の再現率が上がりますが、リモート API のトークン消費が増えます。切り替えるとインデックス全体を再構築します。",
-      embedContentModeLocalWarn:
-        "⚠️ ローカルモデルは英語のみをエンコードし 128 トークンで打ち切るため、非英語コンテンツでは本文を含めてもほとんど効果がありません。リモートの多言語モデルと組み合わせてください。",
-      localTestSuccess: "✓ ローカル Embedding エンジンは正常に動作しています",
-      localEngineInfo: "エンジン: {{info}}",
       apiKeyHint: "OpenAI、SiliconFlow、Azure OpenAI など互換 API に対応",
       baseURL: "API ベース URL",
       baseURLHint: "API ベース URL（/v1 を含む）、デフォルト: https://api.openai.com/v1",
